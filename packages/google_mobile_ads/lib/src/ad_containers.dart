@@ -23,6 +23,10 @@ import 'package:flutter/widgets.dart';
 
 import 'ad_instance_manager.dart';
 import 'ad_listeners.dart';
+import 'diagnostics/ad_diagnostics.dart';
+import 'diagnostics/ad_format.dart';
+import 'dx/ad_results.dart';
+import 'dx/async_ad_extensions.dart';
 import 'mediation_extras.dart';
 import 'nativetemplates/native_template_style.dart';
 
@@ -736,28 +740,52 @@ class AdWidget extends StatefulWidget {
 class _AdWidgetState extends State<AdWidget> {
   bool _adIdAlreadyMounted = false;
   bool _adLoadNotCalled = false;
+  int? _mountedAdId;
 
-  @override
-  void initState() {
-    super.initState();
+  void _mountCurrentAd() {
+    _adIdAlreadyMounted = false;
+    _adLoadNotCalled = false;
     final int? adId = instanceManager.adIdFor(widget.ad);
     if (adId != null) {
       if (instanceManager.isWidgetAdIdMounted(adId)) {
         _adIdAlreadyMounted = true;
+      } else {
+        instanceManager.mountWidgetAdId(adId);
+        _mountedAdId = adId;
       }
-      instanceManager.mountWidgetAdId(adId);
     } else {
       _adLoadNotCalled = true;
     }
   }
 
-  @override
-  void dispose() {
-    super.dispose();
-    final int? adId = instanceManager.adIdFor(widget.ad);
+  void _unmountCurrentAd() {
+    final int? adId = _mountedAdId;
     if (adId != null) {
       instanceManager.unmountWidgetAdId(adId);
+      _mountedAdId = null;
     }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _mountCurrentAd();
+  }
+
+  @override
+  void didUpdateWidget(AdWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final int? newAdId = instanceManager.adIdFor(widget.ad);
+    if (oldWidget.ad != widget.ad || _mountedAdId != newAdId) {
+      _unmountCurrentAd();
+      _mountCurrentAd();
+    }
+  }
+
+  @override
+  void dispose() {
+    _unmountCurrentAd();
+    super.dispose();
   }
 
   @override
@@ -784,8 +812,10 @@ class _AdWidgetState extends State<AdWidget> {
         ),
       ]);
     }
+    final int? adId = instanceManager.adIdFor(widget.ad);
     if (defaultTargetPlatform == TargetPlatform.android) {
       return PlatformViewLink(
+        key: ValueKey<int?>(adId),
         viewType: '${instanceManager.channel.name}/ad_widget',
         surfaceFactory:
             (BuildContext context, PlatformViewController controller) {
@@ -801,7 +831,7 @@ class _AdWidgetState extends State<AdWidget> {
               id: params.id,
               viewType: '${instanceManager.channel.name}/ad_widget',
               layoutDirection: TextDirection.ltr,
-              creationParams: instanceManager.adIdFor(widget.ad),
+              creationParams: adId,
               creationParamsCodec: StandardMessageCodec(),
             )
             ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
@@ -811,8 +841,9 @@ class _AdWidgetState extends State<AdWidget> {
     }
 
     return UiKitView(
+      key: ValueKey<int?>(adId),
       viewType: '${instanceManager.channel.name}/ad_widget',
-      creationParams: instanceManager.adIdFor(widget.ad),
+      creationParams: adId,
       creationParamsCodec: StandardMessageCodec(),
     );
   }
@@ -839,29 +870,61 @@ class FluidAdWidget extends StatefulWidget {
 class _FluidAdWidgetState extends State<FluidAdWidget> {
   bool _adIdAlreadyMounted = false;
   bool _adLoadNotCalled = false;
+  int? _mountedAdId;
   double _height = 0;
 
-  @override
-  void initState() {
-    super.initState();
+  void _attachCurrentAd() {
+    _adIdAlreadyMounted = false;
+    _adLoadNotCalled = false;
     final int? adId = instanceManager.adIdFor(widget.ad);
     if (adId != null) {
       if (instanceManager.isWidgetAdIdMounted(adId)) {
         _adIdAlreadyMounted = true;
+      } else {
+        instanceManager.mountWidgetAdId(adId);
+        _mountedAdId = adId;
       }
-      instanceManager.mountWidgetAdId(adId);
     } else {
       _adLoadNotCalled = true;
+    }
+    widget.ad.onFluidAdHeightChangedListener = (ad, height) {
+      if (mounted) {
+        setState(() {
+          _height = height;
+        });
+      }
+    };
+  }
+
+  void _detachCurrentAd(FluidAdManagerBannerAd ad) {
+    final int? adId = _mountedAdId;
+    if (adId != null) {
+      instanceManager.unmountWidgetAdId(adId);
+      _mountedAdId = null;
+    }
+    ad.onFluidAdHeightChangedListener = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _attachCurrentAd();
+  }
+
+  @override
+  void didUpdateWidget(FluidAdWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ad != widget.ad) {
+      _detachCurrentAd(oldWidget.ad);
+      _height = 0;
+      _attachCurrentAd();
     }
   }
 
   @override
   void dispose() {
+    _detachCurrentAd(widget.ad);
     super.dispose();
-    final int? adId = instanceManager.adIdFor(widget.ad);
-    if (adId != null) {
-      instanceManager.unmountWidgetAdId(adId);
-    }
   }
 
   @override
@@ -889,16 +952,12 @@ class _FluidAdWidgetState extends State<FluidAdWidget> {
       ]);
     }
 
-    widget.ad.onFluidAdHeightChangedListener = (ad, height) {
-      setState(() {
-        _height = height;
-      });
-    };
-
+    final int? adId = instanceManager.adIdFor(widget.ad);
     Widget platformView;
     double height;
     if (defaultTargetPlatform == TargetPlatform.android) {
       platformView = PlatformViewLink(
+        key: ValueKey<int?>(adId),
         viewType: '${instanceManager.channel.name}/ad_widget',
         surfaceFactory:
             (BuildContext context, PlatformViewController controller) {
@@ -914,7 +973,7 @@ class _FluidAdWidgetState extends State<FluidAdWidget> {
               id: params.id,
               viewType: '${instanceManager.channel.name}/ad_widget',
               layoutDirection: TextDirection.ltr,
-              creationParams: instanceManager.adIdFor(widget.ad),
+              creationParams: adId,
               creationParamsCodec: StandardMessageCodec(),
             )
             ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
@@ -924,8 +983,9 @@ class _FluidAdWidgetState extends State<FluidAdWidget> {
       height = _height / MediaQuery.of(context).devicePixelRatio;
     } else {
       platformView = UiKitView(
+        key: ValueKey<int?>(adId),
         viewType: '${instanceManager.channel.name}/ad_widget',
-        creationParams: instanceManager.adIdFor(widget.ad),
+        creationParams: adId,
         creationParamsCodec: StandardMessageCodec(),
       );
       height = _height;
@@ -1157,9 +1217,16 @@ class NativeAd extends AdWithView {
   Future<void> load() async {
     await instanceManager.loadNativeAd(this);
   }
+
+  /// Measures the native view's intrinsic logical height for [logicalWidth].
+  ///
+  /// Returns `null` if the ad has not loaded yet or the platform cannot measure it.
+  Future<double?> getIntrinsicHeight(double logicalWidth) {
+    return instanceManager.getNativeAdIntrinsicHeight(this, logicalWidth);
+  }
 }
 
-/// An abstract interface for fullscreen ads that support preloading (excluding [RewardedInterstitialAd]).
+/// An abstract interface for fullscreen ads that support preloading.
 abstract class PreloadableAd implements AdWithoutView {}
 
 /// A full-screen interstitial ad for the Google Mobile Ads Plugin.
@@ -1196,6 +1263,19 @@ class InterstitialAd extends AdWithoutView implements PreloadableAd {
     );
 
     await instanceManager.loadInterstitialAd(ad);
+  }
+
+  /// Loads an [InterstitialAd] and completes with a sealed [AdLoadResult].
+  static Future<AdLoadResult<InterstitialAd>> loadResult({
+    required Object adUnitId,
+    AdRequest request = const AdRequest(),
+    bool useTestIdsInDebug = false,
+  }) {
+    return FullScreenAdAsyncLoader.loadInterstitial(
+      adUnitId: adUnitId,
+      request: request,
+      useTestIdsInDebug: useTestIdsInDebug,
+    );
   }
 
   /// Displays this on top of the application.
@@ -1296,6 +1376,9 @@ class RewardedAd extends AdWithoutView implements PreloadableAd {
   /// Callback for when the user earns a reward.
   OnUserEarnedRewardCallback? onUserEarnedRewardCallback;
 
+  /// Server-configured reward metadata populated when the ad loads or is polled.
+  RewardItem? rewardItem;
+
   /// Loads a [RewardedAd] using an [AdRequest].
   static Future<void> load({
     required String adUnitId,
@@ -1326,6 +1409,19 @@ class RewardedAd extends AdWithoutView implements PreloadableAd {
     await instanceManager.loadRewardedAd(rewardedAd);
   }
 
+  /// Loads a [RewardedAd] and completes with a sealed [AdLoadResult].
+  static Future<AdLoadResult<RewardedAd>> loadResult({
+    required Object adUnitId,
+    AdRequest request = const AdRequest(),
+    bool useTestIdsInDebug = false,
+  }) {
+    return FullScreenAdAsyncLoader.loadRewarded(
+      adUnitId: adUnitId,
+      request: request,
+      useTestIdsInDebug: useTestIdsInDebug,
+    );
+  }
+
   /// Display this on top of the application.
   ///
   /// Set [fullScreenContentCallback] before calling this method to be
@@ -1351,7 +1447,7 @@ class RewardedAd extends AdWithoutView implements PreloadableAd {
 ///
 /// Because the video assets are so large, it's a good idea to start loading an
 /// ad well in advance of when it's likely to be needed.
-class RewardedInterstitialAd extends AdWithoutView {
+class RewardedInterstitialAd extends AdWithoutView implements PreloadableAd {
   /// Creates a [RewardedInterstitialAd] with an [AdRequest].
   ///
   /// A valid [adUnitId], nonnull [listener], and nonnull request is required.
@@ -1387,6 +1483,9 @@ class RewardedInterstitialAd extends AdWithoutView {
   /// Callback for when the user earns a reward.
   OnUserEarnedRewardCallback? onUserEarnedRewardCallback;
 
+  /// Server-configured reward metadata populated when the ad loads or is polled.
+  RewardItem? rewardItem;
+
   /// Loads a [RewardedInterstitialAd] using an [AdRequest].
   static Future<void> load({
     required String adUnitId,
@@ -1419,6 +1518,19 @@ class RewardedInterstitialAd extends AdWithoutView {
         );
 
     await instanceManager.loadRewardedInterstitialAd(rewardedInterstitialAd);
+  }
+
+  /// Loads a [RewardedInterstitialAd] and completes with a sealed [AdLoadResult].
+  static Future<AdLoadResult<RewardedInterstitialAd>> loadResult({
+    required Object adUnitId,
+    AdRequest request = const AdRequest(),
+    bool useTestIdsInDebug = false,
+  }) {
+    return FullScreenAdAsyncLoader.loadRewardedInterstitial(
+      adUnitId: adUnitId,
+      request: request,
+      useTestIdsInDebug: useTestIdsInDebug,
+    );
   }
 
   /// Display this on top of the application.
@@ -1533,6 +1645,19 @@ class AppOpenAd extends AdWithoutView implements PreloadableAd {
       adManagerAdRequest: adManagerAdRequest,
     );
     await instanceManager.loadAppOpenAd(ad);
+  }
+
+  /// Loads an [AppOpenAd] and completes with a sealed [AdLoadResult].
+  static Future<AdLoadResult<AppOpenAd>> loadResult({
+    required Object adUnitId,
+    AdRequest request = const AdRequest(),
+    bool useTestIdsInDebug = false,
+  }) {
+    return FullScreenAdAsyncLoader.loadAppOpen(
+      adUnitId: adUnitId,
+      request: request,
+      useTestIdsInDebug: useTestIdsInDebug,
+    );
   }
 
   /// Displays this on top of the application.

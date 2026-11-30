@@ -1,16 +1,23 @@
-import 'dart:io';
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
-// TODO: Replace with `package:material_ui/material_ui.dart` once the minimum
-// supported Flutter version is 3.44+.
-// ignore: deprecated_member_use
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-import '../common/app_bar_item.dart';
-import '../common/consent_manager.dart';
-import '../common/countdown_timer.dart';
-
-/// An example page that loads and displays a rewarded ad.
+/// Demonstrates reactive [RewardedPlacement] with pre-show reward preview.
 class RewardedPage extends StatefulWidget {
   const RewardedPage({super.key});
 
@@ -19,252 +26,85 @@ class RewardedPage extends StatefulWidget {
 }
 
 class _RewardedPageState extends State<RewardedPage> {
-  final _consentManager = ConsentManager.instance;
-  final CountdownTimer _countdownTimer = CountdownTimer();
-  var _showWatchVideoButton = false;
-  var _gamePaused = false;
-  var _gameOver = false;
-  var _isPrivacyOptionsRequired = false;
-  var _coins = 0;
-  RewardedAd? _rewardedAd;
-
-  final String _adUnitId = Platform.isAndroid
-      ? 'ca-app-pub-3940256099942544/5224354917'
-      : 'ca-app-pub-3940256099942544/1712485313';
+  final RewardedPlacement _placement = RewardedPlacement(
+    adUnitId: AdUnitId.testRewarded,
+    preloadId: 'demo_rewarded',
+    bufferSize: 2,
+  );
+  int _coins = 0;
+  String _status = 'Warming up rewarded ad buffer...';
 
   @override
   void initState() {
     super.initState();
-    _getIsPrivacyOptionsRequired();
+    unawaited(_placement.start());
+  }
 
-    _countdownTimer.addListener(() {
-      if (!mounted) return;
-      setState(() {
-        if (_countdownTimer.isComplete) {
-          _gameOver = true;
-          _showWatchVideoButton = true;
-          _coins += 1;
-        } else {
-          _showWatchVideoButton = false;
-        }
-      });
+  @override
+  void dispose() {
+    unawaited(_placement.dispose());
+    super.dispose();
+  }
+
+  Future<void> _watchToEarn() async {
+    final RewardedShowOutcome outcome = await _placement.show(
+      fallback: EmptyBufferBehavior.loadOnDemand,
+    );
+    if (!mounted) return;
+    setState(() {
+      switch (outcome) {
+        case RewardedEarned(:final RewardItem reward):
+          _coins += reward.amount.toInt();
+          _status = 'Earned ${reward.amount} ${reward.type}!';
+        case RewardedDismissedWithoutReward():
+          _status = 'Ad closed before reward completion.';
+        case RewardedAdNotAvailable(:final AdLoadException? lastError):
+          _status = 'Unavailable: ${lastError?.reason.name ?? 'empty buffer'}';
+        case RewardedShowFailed(:final AdPresentationException error):
+          _status = 'Presentation failed: ${error.reason.name}';
+      }
     });
-
-    _startNewGame();
-    _loadAd();
-  }
-
-  void _startNewGame() {
-    _countdownTimer.start();
-    _gameOver = false;
-    _gamePaused = false;
-  }
-
-  void _pauseGame() {
-    if (_gameOver || _gamePaused) {
-      return;
-    }
-    _countdownTimer.pause();
-    _gamePaused = true;
-  }
-
-  void _resumeGame() {
-    if (_gameOver || !_gamePaused) {
-      return;
-    }
-    _countdownTimer.resume();
-    _gamePaused = false;
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Rewarded Ad'),
-        actions: _appBarActions(),
-      ),
-      body: Stack(
-        children: [
-          const Align(
-            alignment: Alignment.topCenter,
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  Text(
-                    'The Impossible Game',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    'Survive the timer to earn a coin, then watch a rewarded ad for bonus coins!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.center,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  _countdownTimer.isComplete
-                      ? 'Game Over!'
-                      : '${_countdownTimer.timeLeft} seconds left!',
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
+      appBar: AppBar(title: const Text('Rewarded Placement')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: ValueListenableBuilder<PlacementState>(
+          valueListenable: _placement,
+          builder: (BuildContext context, PlacementState state, _) {
+            final RewardItem? peek = state.peekReward;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.monetization_on_outlined),
+                    title: Text('Coins: $_coins'),
+                    subtitle: Text(
+                      'Buffer: ${state.availableCount}/${state.bufferSize} • $_status',
+                    ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                if (_countdownTimer.isComplete)
-                  OutlinedButton(
-                    onPressed: () {
-                      _startNewGame();
-                      _loadAd();
-                    },
-                    child: const Text('Play Again'),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: _watchToEarn,
+                  icon: const Icon(Icons.ondemand_video),
+                  label: Text(
+                    peek != null
+                        ? 'Watch Ad to Earn ${peek.amount} ${peek.type}'
+                        : (state.isReady
+                              ? 'Watch Preloaded Rewarded Ad'
+                              : 'Load & Watch Rewarded Ad'),
                   ),
-                const SizedBox(height: 12),
-                if (_showWatchVideoButton)
-                  FilledButton(
-                    onPressed: () {
-                      setState(() => _showWatchVideoButton = false);
-                      if (_rewardedAd != null) {
-                        _rewardedAd?.show(
-                          onUserEarnedReward:
-                              (AdWithoutView ad, RewardItem rewardItem) {
-                                debugPrint(
-                                  'Reward amount: ${rewardItem.amount}',
-                                );
-                                if (mounted) {
-                                  setState(() {
-                                    _coins += rewardItem.amount.toInt();
-                                  });
-                                }
-                              },
-                        );
-                      } else {
-                        debugPrint('Rewarded ad was not ready.');
-                      }
-                    },
-                    child: const Text('Watch video for additional 10 coins'),
-                  ),
+                ),
               ],
-            ),
-          ),
-          Align(
-            alignment: Alignment.bottomLeft,
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                'Coins: $_coins',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
-  }
-
-  List<Widget> _appBarActions() {
-    var array = [AppBarItem(AppBarItem.adInpsectorText, 0)];
-
-    if (_isPrivacyOptionsRequired) {
-      array.add(AppBarItem(AppBarItem.privacySettingsText, 1));
-    }
-
-    return <Widget>[
-      PopupMenuButton<AppBarItem>(
-        itemBuilder: (context) => array
-            .map(
-              (item) => PopupMenuItem<AppBarItem>(
-                value: item,
-                child: Text(item.label),
-              ),
-            )
-            .toList(),
-        onSelected: (item) {
-          _pauseGame();
-          switch (item.value) {
-            case 0:
-              MobileAds.instance.openAdInspector((error) {
-                _resumeGame();
-              });
-            case 1:
-              _consentManager.showPrivacyOptionsForm((formError) {
-                if (formError != null) {
-                  debugPrint('${formError.errorCode}: ${formError.message}');
-                }
-                _resumeGame();
-              });
-          }
-        },
-      ),
-    ];
-  }
-
-  /// Loads a rewarded ad.
-  void _loadAd() async {
-    var canRequestAds = await _consentManager.canRequestAds();
-    if (!canRequestAds) {
-      return;
-    }
-
-    RewardedAd.load(
-      adUnitId: _adUnitId,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) {
-          debugPrint('RewardedAd loaded.');
-          _rewardedAd = ad;
-          ad.fullScreenContentCallback = FullScreenContentCallback(
-            onAdShowedFullScreenContent: (ad) =>
-                debugPrint('RewardedAd showed full screen content.'),
-            onAdImpression: (ad) =>
-                debugPrint('RewardedAd recorded an impression.'),
-            onAdFailedToShowFullScreenContent: (ad, err) {
-              debugPrint('RewardedAd failed to show: $err');
-              ad.dispose();
-              _rewardedAd = null;
-            },
-            onAdDismissedFullScreenContent: (ad) {
-              debugPrint('RewardedAd was dismissed.');
-              ad.dispose();
-              _rewardedAd = null;
-            },
-            onAdClicked: (ad) => debugPrint('RewardedAd clicked.'),
-          );
-        },
-        onAdFailedToLoad: (LoadAdError error) {
-          debugPrint('RewardedAd failed to load: $error');
-          _rewardedAd = null;
-        },
-      ),
-    );
-  }
-
-  void _getIsPrivacyOptionsRequired() async {
-    if (await _consentManager.isPrivacyOptionsRequired()) {
-      if (mounted) {
-        setState(() {
-          _isPrivacyOptionsRequired = true;
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _rewardedAd?.dispose();
-    _countdownTimer.dispose();
-    super.dispose();
   }
 }

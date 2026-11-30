@@ -253,6 +253,7 @@
                                   request:(FLTAdRequest *_Nonnull)request
                                      adId:(NSNumber *_Nonnull)adId;
 - (GADRewardedInterstitialAd *_Nullable)rewardedInterstitialAd;
+- (void)onAdLoaded:(GADRewardedInterstitialAd *_Nonnull)ad;
 - (void)setServerSideVerificationOptions:
     (FLTServerSideVerificationOptions *_Nullable)serverSideVerificationOptions;
 @end
@@ -311,6 +312,7 @@
         nativeAdOptions:(FLTNativeAdOptions *_Nullable)nativeAdOptions
     nativeTemplateStyle:(FLTNativeTemplateStyle *_Nullable)nativeTemplateStyle;
 - (GADAdLoader *_Nonnull)adLoader;
+- (NSNumber *_Nullable)intrinsicHeightForWidth:(CGFloat)width;
 @end
 
 @interface FLTRewardItem : NSObject

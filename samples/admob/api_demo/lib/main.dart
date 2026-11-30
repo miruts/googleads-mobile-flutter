@@ -1,281 +1,256 @@
-// TODO: Replace with `package:material_ui/material_ui.dart` once the minimum
-// supported Flutter version is 3.44+.
-// ignore: deprecated_member_use
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-import 'common/app_bar_item.dart';
-import 'common/consent_manager.dart';
-import 'pages/ad_preloading_page.dart';
 import 'pages/app_open_page.dart';
 import 'pages/banner_page.dart';
+import 'pages/diagnostics_page.dart';
+import 'pages/feed_pool_page.dart';
 import 'pages/interstitial_page.dart';
 import 'pages/native_platform_page.dart';
 import 'pages/native_template_page.dart';
-import 'pages/rewarded_page.dart';
 import 'pages/rewarded_interstitial_page.dart';
+import 'pages/rewarded_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const ApiDemoApp());
 }
 
-/// The root application widget.
-class ApiDemoApp extends StatelessWidget {
+/// Root application widget with Light/Dark Material 3 theme support.
+class ApiDemoApp extends StatefulWidget {
   const ApiDemoApp({super.key});
+
+  @override
+  State<ApiDemoApp> createState() => _ApiDemoAppState();
+}
+
+class _ApiDemoAppState extends State<ApiDemoApp> {
+  ThemeMode _themeMode = ThemeMode.system;
+
+  void _toggleTheme() {
+    setState(() {
+      _themeMode = _themeMode == ThemeMode.dark
+          ? ThemeMode.light
+          : ThemeMode.dark;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Google Mobile Ads API Demo',
+      title: 'Google Mobile Ads API Demo (v9.x)',
       debugShowCheckedModeBanner: false,
+      themeMode: _themeMode,
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: const LandingPage(),
+      darkTheme: ThemeData(
+        colorSchemeSeed: Colors.indigo,
+        brightness: Brightness.dark,
+        useMaterial3: true,
+      ),
+      home: LandingPage(
+        isDarkMode: _themeMode == ThemeMode.dark,
+        onToggleTheme: _toggleTheme,
+      ),
     );
   }
 }
 
-/// A format item model for building the menu.
-class _AdFormatItem {
-  final String title;
-  final String description;
-  final Widget Function(BuildContext) builder;
+class _DemoEntry {
+  const _DemoEntry(this.title, this.subtitle, this.icon, this.builder);
 
-  const _AdFormatItem({
-    required this.title,
-    required this.description,
-    required this.builder,
-  });
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final WidgetBuilder builder;
 }
 
-/// The landing page presenting a menu of all available ad formats.
+/// Landing page orchestrating SDK bootstrap and navigating to format demos.
 class LandingPage extends StatefulWidget {
-  const LandingPage({super.key});
+  const LandingPage({
+    super.key,
+    required this.isDarkMode,
+    required this.onToggleTheme,
+  });
+
+  final bool isDarkMode;
+  final VoidCallback onToggleTheme;
 
   @override
   State<LandingPage> createState() => _LandingPageState();
 }
 
 class _LandingPageState extends State<LandingPage> {
-  final _consentManager = ConsentManager.instance;
-  var _isMobileAdsInitializeCalled = false;
-  var _isPrivacyOptionsRequired = false;
+  BootstrapResult? _bootstrapResult;
   String _sdkVersion = '';
 
-  final List<_AdFormatItem> _formats = [
-    _AdFormatItem(
-      title: 'App Open Ad',
-      description: 'Full-screen ads shown on app open or when returning from foreground.',
-      builder: (context) => const AppOpenPage(),
+  late final List<_DemoEntry> _demos = <_DemoEntry>[
+    _DemoEntry(
+      'Adaptive Banner',
+      'AnchoredBannerAdWidget + InlineBannerAdWidget with debug overlay',
+      Icons.view_stream_outlined,
+      (_) => const BannerPage(),
     ),
-    _AdFormatItem(
-      title: 'Banner Ad',
-      description: 'Anchored adaptive banner resizing automatically with screen orientation.',
-      builder: (context) => const BannerPage(),
+    _DemoEntry(
+      'Interstitial Placement',
+      'Preloader-backed InterstitialPlacement + sealed AdShowOutcome',
+      Icons.fullscreen,
+      (_) => const InterstitialPage(),
     ),
-    _AdFormatItem(
-      title: 'Interstitial Ad',
-      description:
-          'Full-screen overlay ads shown at natural transition points.',
-      builder: (context) => const InterstitialPage(),
+    _DemoEntry(
+      'Rewarded Placement',
+      'Reactive RewardedPlacement with pre-show reward preview',
+      Icons.card_giftcard,
+      (_) => const RewardedPage(),
     ),
-    _AdFormatItem(
-      title: 'Native Platform Ad',
-      description: 'Custom native ad layouts using platform-specific Android XML / iOS XIB.',
-      builder: (context) => const NativePlatformPage(),
+    _DemoEntry(
+      'Rewarded Interstitial',
+      'RewardedInterstitialPlacement + introductory dialog',
+      Icons.stars_outlined,
+      (_) => const RewardedInterstitialPage(),
     ),
-    _AdFormatItem(
-      title: 'Native Template Ad',
-      description:
-          'Native ads styled directly in Flutter using NativeTemplateStyle.',
-      builder: (context) => const NativeTemplatePage(),
+    _DemoEntry(
+      'App Open Placement',
+      'Foreground lifecycle reactor guarded by FullScreenAdMutex',
+      Icons.open_in_new,
+      (_) => const AppOpenPage(),
     ),
-    _AdFormatItem(
-      title: 'Rewarded Ad',
-      description:
-          'Full-screen video ads where users opt in to earn in-app rewards.',
-      builder: (context) => const RewardedPage(),
+    _DemoEntry(
+      'Native Templates (6 Layouts)',
+      'NativeTemplateAdWidget + NativeAdStyle.fromTheme (Light/Dark)',
+      Icons.dashboard_customize_outlined,
+      (_) => NativeTemplatePage(
+        isDarkMode: widget.isDarkMode,
+        onToggleTheme: widget.onToggleTheme,
+      ),
     ),
-    _AdFormatItem(
-      title: 'Rewarded Interstitial Ad',
-      description:
-          'Full-screen rewarded ads with an introductory countdown dialog.',
-      builder: (context) => const RewardedInterstitialPage(),
+    _DemoEntry(
+      'Feed Recycling Pool',
+      'AdFeedPool + AdFeedSlot bounded recycling in 100-item ListView',
+      Icons.dynamic_feed,
+      (_) => const FeedPoolPage(),
     ),
-    _AdFormatItem(
-      title: 'Ad Preloader',
-      description: 'Preloads ads into a cache buffer with automatic background replenishment.',
-      builder: (context) => const AdPreloadingPage(),
+    _DemoEntry(
+      'Diagnostics & Waterfall',
+      'Live event stream, Preflight report, UMP & Ad Inspector',
+      Icons.analytics_outlined,
+      (_) => DiagnosticsPage(preflightReport: _bootstrapResult?.preflightReport),
+    ),
+    _DemoEntry(
+      'Custom Native Platform Factory',
+      'Backwards-compatible factoryId XML/XIB native layout',
+      Icons.code,
+      (_) => const NativePlatformPage(),
     ),
   ];
 
   @override
   void initState() {
     super.initState();
+    unawaited(_bootstrap());
+  }
 
-    _consentManager.gatherConsent((consentGatheringError) {
-      if (consentGatheringError != null) {
-        debugPrint(
-          '${consentGatheringError.errorCode}: ${consentGatheringError.message}',
-        );
-      }
-
-      _getIsPrivacyOptionsRequired();
-      _initializeMobileAdsSDK();
+  Future<void> _bootstrap() async {
+    final BootstrapResult result = await MobileAds.bootstrap(
+      observer: AdTelemetryObserver(
+        onLoadFailed: (AdLoadException e) => debugPrint(e.toDiagnosticReport()),
+      ),
+    );
+    final String version = result.sdkInitialized
+        ? await MobileAds.instance.getVersionString()
+        : 'not initialized';
+    if (!mounted) return;
+    setState(() {
+      _bootstrapResult = result;
+      _sdkVersion = version;
     });
-
-    _initializeMobileAdsSDK();
-  }
-
-  void _getIsPrivacyOptionsRequired() async {
-    if (await _consentManager.isPrivacyOptionsRequired()) {
-      if (mounted) {
-        setState(() {
-          _isPrivacyOptionsRequired = true;
-        });
-      }
-    }
-  }
-
-  void _initializeMobileAdsSDK() async {
-    if (_isMobileAdsInitializeCalled) {
-      return;
-    }
-
-    if (await _consentManager.canRequestAds()) {
-      _isMobileAdsInitializeCalled = true;
-      await MobileAds.instance.initialize();
-      var version = await MobileAds.instance.getVersionString();
-      if (mounted) {
-        setState(() {
-          _sdkVersion = version;
-        });
-      }
-    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final bool showPrivacy = _bootstrapResult?.isPrivacyOptionsRequired ?? false;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Google Mobile Ads API Demo'),
-        actions: _appBarActions(),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        children: [
-          Card(
-            elevation: 0,
-            color: Theme.of(context).colorScheme.primaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'AdMob Flutter SDK Samples',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Select an ad format below to view its implementation and interactive demo.',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                  if (_sdkVersion.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'GMA SDK Version: $_sdkVersion',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+        title: const Text('GMA Flutter v9.x Demo'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'Toggle Light/Dark Theme',
+            onPressed: widget.onToggleTheme,
+            icon: Icon(widget.isDarkMode ? Icons.light_mode : Icons.dark_mode),
           ),
-          const SizedBox(height: 12),
-          ..._formats.map(
-            (format) => Card(
-              margin: const EdgeInsets.symmetric(vertical: 6),
-              elevation: 1,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+          PopupMenuButton<String>(
+            onSelected: (String value) {
+              if (value == 'privacy') {
+                ConsentForm.showPrivacyOptionsForm((FormError? error) {
+                  if (error != null && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(error.toAdException().message)),
+                    );
+                  }
+                });
+              } else if (value == 'inspector') {
+                MobileAds.instance.openAdInspector((_) {});
+              }
+            },
+            itemBuilder: (_) => <PopupMenuEntry<String>>[
+              if (showPrivacy)
+                const PopupMenuItem<String>(
+                  value: 'privacy',
+                  child: Text('Privacy Settings'),
+                ),
+              const PopupMenuItem<String>(
+                value: 'inspector',
+                child: Text('Ad Inspector'),
               ),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                title: Text(
-                  format.title,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 4.0),
-                  child: Text(
-                    format.description,
-                    style: const TextStyle(fontSize: 13, color: Colors.grey),
-                  ),
-                ),
-                trailing: const Icon(
-                  Icons.arrow_forward_ios,
-                  size: 16,
-                  color: Colors.grey,
-                ),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: format.builder),
-                  );
-                },
-              ),
-            ),
+            ],
           ),
         ],
       ),
-    );
-  }
-
-  List<Widget> _appBarActions() {
-    var array = [AppBarItem(AppBarItem.adInpsectorText, 0)];
-
-    if (_isPrivacyOptionsRequired) {
-      array.add(AppBarItem(AppBarItem.privacySettingsText, 1));
-    }
-
-    return <Widget>[
-      PopupMenuButton<AppBarItem>(
-        itemBuilder: (context) => array
-            .map(
-              (item) => PopupMenuItem<AppBarItem>(
-                value: item,
-                child: Text(item.label),
-              ),
-            )
-            .toList(),
-        onSelected: (item) {
-          switch (item.value) {
-            case 0:
-              MobileAds.instance.openAdInspector((error) {});
-            case 1:
-              _consentManager.showPrivacyOptionsForm((formError) {
-                if (formError != null) {
-                  debugPrint('${formError.errorCode}: ${formError.message}');
-                }
-              });
-          }
+      body: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: _demos.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (BuildContext context, int index) {
+          final _DemoEntry item = _demos[index];
+          return Card(
+            child: ListTile(
+              leading: Icon(item.icon),
+              title: Text(item.title),
+              subtitle: Text(item.subtitle),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute<void>(builder: item.builder)),
+            ),
+          );
         },
       ),
-    ];
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text(
+            'SDK: ${_sdkVersion.isEmpty ? 'bootstrapping...' : _sdkVersion} • '
+            'Consent: ${_bootstrapResult?.consentStatus.name ?? 'pending'}',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -1,16 +1,23 @@
-import 'dart:async';
-import 'dart:io';
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
-// TODO: Replace with `package:material_ui/material_ui.dart` once the minimum
-// supported Flutter version is 3.44+.
-// ignore: deprecated_member_use
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-import '../common/app_bar_item.dart';
-import '../common/consent_manager.dart';
-
-/// An example page that loads and displays an interstitial ad.
+/// Demonstrates preloader-backed [InterstitialPlacement] and sealed [AdShowOutcome].
 class InterstitialPage extends StatefulWidget {
   const InterstitialPage({super.key});
 
@@ -19,240 +26,109 @@ class InterstitialPage extends StatefulWidget {
 }
 
 class _InterstitialPageState extends State<InterstitialPage> {
-  InterstitialAd? _interstitialAd;
-  final _consentManager = ConsentManager.instance;
-  final _gameLength = 5;
-  var _gamePaused = false;
-  var _gameOver = false;
-  var _isPrivacyOptionsRequired = false;
-  late var _counter = _gameLength;
-  Timer? _timer;
-
-  final String _adUnitId = Platform.isAndroid
-      ? 'ca-app-pub-3940256099942544/1033173712'
-      : 'ca-app-pub-3940256099942544/4411468910';
+  final InterstitialPlacement _placement = InterstitialPlacement(
+    adUnitId: AdUnitId.testInterstitial,
+    preloadId: 'demo_interstitial',
+    bufferSize: 2,
+  );
+  EmptyBufferBehavior _fallback = EmptyBufferBehavior.loadOnDemand;
+  String _lastOutcome = 'Ready to show an interstitial ad.';
 
   @override
   void initState() {
     super.initState();
-    _getIsPrivacyOptionsRequired();
-    _startNewGame();
-    _loadAd();
+    unawaited(_placement.start());
   }
 
-  void _startNewGame() {
-    _timer?.cancel();
+  @override
+  void dispose() {
+    unawaited(_placement.dispose());
+    super.dispose();
+  }
+
+  Future<void> _show() async {
+    final AdShowOutcome outcome = await _placement.show(fallback: _fallback);
+    if (!mounted) return;
     setState(() {
-      _counter = _gameLength;
-      _gameOver = false;
-      _gamePaused = false;
-    });
-    _startTimer();
-  }
-
-  void _pauseGame() {
-    if (_gameOver || _gamePaused) {
-      return;
-    }
-    _timer?.cancel();
-    _gamePaused = true;
-  }
-
-  void _resumeGame() {
-    if (_gameOver || !_gamePaused) {
-      return;
-    }
-    _startTimer();
-    _gamePaused = false;
-  }
-
-  void _startTimer() {
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(() => _counter--);
-
-      if (_counter == 0) {
-        _gameOver = true;
-        timer.cancel();
-        _showAlert(context);
-      }
+      _lastOutcome = switch (outcome) {
+        AdShownAndDismissed() => 'Interstitial shown and dismissed.',
+        AdNotAvailable(:final AdLoadException? lastError) =>
+          'No ad available (${lastError?.reason.name ?? 'buffer empty'}).',
+        AdShowFailed(:final AdPresentationException error) =>
+          'Presentation failed: ${error.reason.name}',
+      };
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Interstitial Ad'),
-        actions: _appBarActions(),
-      ),
-      body: Stack(
-        children: [
-          const Align(
-            alignment: Alignment.topCenter,
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  Text(
-                    'The Impossible Game',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    'Survive the countdown to see an interstitial ad!',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.center,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  _counter > 0 ? '$_counter seconds left!' : 'Game Over!',
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
+      appBar: AppBar(title: const Text('Interstitial Placement')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: ValueListenableBuilder<PlacementState>(
+          valueListenable: _placement,
+          builder: (BuildContext context, PlacementState state, _) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Buffer: ${state.availableCount} / ${state.bufferSize} (${state.status.name})',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        LinearProgressIndicator(
+                          value: state.bufferSize > 0
+                              ? state.availableCount / state.bufferSize
+                              : 0,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(_lastOutcome),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (_counter == 0)
-                  FilledButton(
-                    onPressed: () {
-                      _startNewGame();
-                      _loadAd();
-                    },
-                    child: const Text('Play Again'),
+                SegmentedButton<EmptyBufferBehavior>(
+                  segments: const <ButtonSegment<EmptyBufferBehavior>>[
+                    ButtonSegment(
+                      value: EmptyBufferBehavior.skip,
+                      label: Text('Skip'),
+                    ),
+                    ButtonSegment(
+                      value: EmptyBufferBehavior.waitUpTo,
+                      label: Text('Wait 2s'),
+                    ),
+                    ButtonSegment(
+                      value: EmptyBufferBehavior.loadOnDemand,
+                      label: Text('On-Demand'),
+                    ),
+                  ],
+                  selected: <EmptyBufferBehavior>{_fallback},
+                  onSelectionChanged: (Set<EmptyBufferBehavior> next) =>
+                      setState(() => _fallback = next.first),
+                ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: _show,
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text(
+                    state.isReady
+                        ? 'Show Preloaded Interstitial'
+                        : 'Show (${_fallback.name})',
                   ),
+                ),
               ],
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
-  }
-
-  List<Widget> _appBarActions() {
-    var array = [AppBarItem(AppBarItem.adInpsectorText, 0)];
-
-    if (_isPrivacyOptionsRequired) {
-      array.add(AppBarItem(AppBarItem.privacySettingsText, 1));
-    }
-
-    return <Widget>[
-      PopupMenuButton<AppBarItem>(
-        itemBuilder: (context) => array
-            .map(
-              (item) => PopupMenuItem<AppBarItem>(
-                value: item,
-                child: Text(item.label),
-              ),
-            )
-            .toList(),
-        onSelected: (item) {
-          _pauseGame();
-          switch (item.value) {
-            case 0:
-              MobileAds.instance.openAdInspector((error) {
-                _resumeGame();
-              });
-            case 1:
-              _consentManager.showPrivacyOptionsForm((formError) {
-                if (formError != null) {
-                  debugPrint('${formError.errorCode}: ${formError.message}');
-                }
-                _resumeGame();
-              });
-          }
-        },
-      ),
-    ];
-  }
-
-  /// Loads an interstitial ad.
-  void _loadAd() async {
-    var canRequestAds = await _consentManager.canRequestAds();
-    if (!canRequestAds) {
-      return;
-    }
-
-    InterstitialAd.load(
-      adUnitId: _adUnitId,
-      request: const AdRequest(),
-      adLoadCallback: InterstitialAdLoadCallback(
-        onAdLoaded: (InterstitialAd ad) {
-          debugPrint('InterstitialAd loaded.');
-          _interstitialAd = ad;
-          ad.fullScreenContentCallback = FullScreenContentCallback(
-            onAdShowedFullScreenContent: (ad) =>
-                debugPrint('InterstitialAd showed full screen content.'),
-            onAdFailedToShowFullScreenContent: (ad, err) {
-              debugPrint('InterstitialAd failed to show with error: $err');
-              ad.dispose();
-              _interstitialAd = null;
-            },
-            onAdDismissedFullScreenContent: (ad) {
-              debugPrint('InterstitialAd was dismissed.');
-              ad.dispose();
-              _interstitialAd = null;
-            },
-            onAdImpression: (ad) =>
-                debugPrint('InterstitialAd recorded an impression.'),
-            onAdClicked: (ad) => debugPrint('InterstitialAd was clicked.'),
-          );
-        },
-        onAdFailedToLoad: (LoadAdError error) {
-          debugPrint('InterstitialAd failed to load with error: $error');
-          _interstitialAd = null;
-        },
-      ),
-    );
-  }
-
-  void _showAlert(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Game Over'),
-        content: Text('You lasted $_gameLength seconds!'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              if (_interstitialAd != null) {
-                _interstitialAd?.show();
-              } else {
-                debugPrint('Interstitial ad was not ready yet.');
-              }
-            },
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _getIsPrivacyOptionsRequired() async {
-    if (await _consentManager.isPrivacyOptionsRequired()) {
-      if (mounted) {
-        setState(() {
-          _isPrivacyOptionsRequired = true;
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _interstitialAd?.dispose();
-    super.dispose();
   }
 }

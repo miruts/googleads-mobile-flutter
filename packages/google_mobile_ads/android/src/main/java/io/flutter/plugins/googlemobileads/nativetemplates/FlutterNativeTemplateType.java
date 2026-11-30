@@ -19,7 +19,13 @@ import io.flutter.plugins.googlemobileads.R;
 
 public enum FlutterNativeTemplateType {
   SMALL(R.layout.small_template_view_layout),
-  MEDIUM(R.layout.medium_template_view_layout);
+  MEDIUM(R.layout.medium_template_view_layout),
+  COMPACT_ROW(R.layout.compact_row_template_view_layout),
+  CARD_MEDIA_TOP(R.layout.card_media_top_template_view_layout),
+  CARD_MEDIA_BOTTOM(R.layout.card_media_bottom_template_view_layout),
+  HORIZONTAL_SPLIT(R.layout.horizontal_split_template_view_layout),
+  VIDEO_SPOTLIGHT(R.layout.video_spotlight_template_view_layout),
+  BANNER_STRIP(R.layout.banner_strip_template_view_layout);
 
   private final int resourceId;
 

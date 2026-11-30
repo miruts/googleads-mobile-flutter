@@ -82,6 +82,9 @@ public final class NativeTemplateStyle {
   // The background color for the bulk of the ad.
   private ColorDrawable mainBackgroundColor;
 
+  // Optional corner radius in dp for container, icon, and CTA button.
+  @Nullable private Float cornerRadius;
+
   public Typeface getCallToActionTextTypeface() {
     return callToActionTextTypeface;
   }
@@ -152,6 +155,11 @@ public final class NativeTemplateStyle {
 
   public ColorDrawable getMainBackgroundColor() {
     return mainBackgroundColor;
+  }
+
+  @Nullable
+  public Float getCornerRadius() {
+    return cornerRadius;
   }
 
   /** A class that provides helper methods to build a style object. */
@@ -262,6 +270,12 @@ public final class NativeTemplateStyle {
     @CanIgnoreReturnValue
     public Builder withMainBackgroundColor(ColorDrawable mainBackgroundColor) {
       this.styles.mainBackgroundColor = mainBackgroundColor;
+      return this;
+    }
+
+    @CanIgnoreReturnValue
+    public Builder withCornerRadius(float cornerRadius) {
+      this.styles.cornerRadius = cornerRadius;
       return this;
     }
 

@@ -85,13 +85,23 @@
 
 - (void)onAdLoaded:(id<FLTAd> _Nonnull)ad
       responseInfo:(GADResponseInfo *_Nonnull)responseInfo {
-  [_channel invokeMethod:@"onAdEvent"
-               arguments:@{
-                 @"adId" : ad.adId,
-                 @"eventName" : @"onAdLoaded",
-                 @"responseInfo" : [[FLTGADResponseInfo alloc]
-                     initWithResponseInfo:responseInfo]
-               }];
+  NSMutableDictionary *arguments = [@{
+    @"adId" : ad.adId,
+    @"eventName" : @"onAdLoaded",
+    @"responseInfo" :
+        [[FLTGADResponseInfo alloc] initWithResponseInfo:responseInfo]
+  } mutableCopy];
+  GADAdReward *reward = nil;
+  if ([ad isKindOfClass:[FLTRewardedAd class]]) {
+    reward = ((FLTRewardedAd *)ad).rewardedAd.adReward;
+  } else if ([ad isKindOfClass:[FLTRewardedInterstitialAd class]]) {
+    reward = ((FLTRewardedInterstitialAd *)ad).rewardedInterstitialAd.adReward;
+  }
+  if (reward) {
+    arguments[@"rewardItem"] =
+        [[FLTRewardItem alloc] initWithAmount:reward.amount type:reward.type];
+  }
+  [_channel invokeMethod:@"onAdEvent" arguments:arguments];
 }
 
 - (void)onAdFailedToLoad:(id<FLTAd> _Nonnull)ad error:(NSError *_Nonnull)error {

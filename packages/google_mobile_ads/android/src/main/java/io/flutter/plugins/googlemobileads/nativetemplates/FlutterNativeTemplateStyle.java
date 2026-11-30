@@ -31,6 +31,7 @@ public final class FlutterNativeTemplateStyle {
   @Nullable final FlutterNativeTemplateTextStyle primaryTextStyle;
   @Nullable final FlutterNativeTemplateTextStyle secondaryTextStyle;
   @Nullable final FlutterNativeTemplateTextStyle tertiaryTextStyle;
+  @Nullable private Double cornerRadius;
 
   public FlutterNativeTemplateStyle(
       @NonNull FlutterNativeTemplateType templateType,
@@ -39,12 +40,40 @@ public final class FlutterNativeTemplateStyle {
       @Nullable FlutterNativeTemplateTextStyle primaryTextStyle,
       @Nullable FlutterNativeTemplateTextStyle secondaryTextStyle,
       @Nullable FlutterNativeTemplateTextStyle tertiaryTextStyle) {
+    this(
+        templateType,
+        mainBackgroundColor,
+        callToActionStyle,
+        primaryTextStyle,
+        secondaryTextStyle,
+        tertiaryTextStyle,
+        null);
+  }
+
+  public FlutterNativeTemplateStyle(
+      @NonNull FlutterNativeTemplateType templateType,
+      @Nullable ColorDrawable mainBackgroundColor,
+      @Nullable FlutterNativeTemplateTextStyle callToActionStyle,
+      @Nullable FlutterNativeTemplateTextStyle primaryTextStyle,
+      @Nullable FlutterNativeTemplateTextStyle secondaryTextStyle,
+      @Nullable FlutterNativeTemplateTextStyle tertiaryTextStyle,
+      @Nullable Double cornerRadius) {
     this.templateType = templateType;
     this.mainBackgroundColor = mainBackgroundColor;
     this.callToActionStyle = callToActionStyle;
     this.primaryTextStyle = primaryTextStyle;
     this.secondaryTextStyle = secondaryTextStyle;
     this.tertiaryTextStyle = tertiaryTextStyle;
+    this.cornerRadius = cornerRadius;
+  }
+
+  public void setCornerRadius(@Nullable Double cornerRadius) {
+    this.cornerRadius = cornerRadius;
+  }
+
+  @Nullable
+  public Double getCornerRadius() {
+    return cornerRadius;
   }
 
   public NativeTemplateStyle asNativeTemplateStyle() {
@@ -107,6 +136,9 @@ public final class FlutterNativeTemplateStyle {
       if (tertiaryTextStyle.getSize() != null) {
         builder.withTertiaryTextSize(tertiaryTextStyle.getSize());
       }
+    }
+    if (cornerRadius != null) {
+      builder.withCornerRadius(cornerRadius.floatValue());
     }
     return builder.build();
   }

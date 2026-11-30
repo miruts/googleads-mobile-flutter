@@ -129,6 +129,16 @@ class FlutterRewardedInterstitialAd extends FlutterAd.FlutterOverlayAd {
         adId, new FlutterRewardItem(rewardItem.getAmount(), rewardItem.getType()));
   }
 
+  /** Returns the pre-show reward metadata for the loaded ad, if available. */
+  @Nullable
+  FlutterRewardItem getRewardItem() {
+    if (rewardedInterstitialAd == null) {
+      return null;
+    }
+    RewardItem item = rewardedInterstitialAd.getRewardItem();
+    return item == null ? null : new FlutterRewardItem(item.getAmount(), item.getType());
+  }
+
   @Override
   void dispose() {
     rewardedInterstitialAd = null;

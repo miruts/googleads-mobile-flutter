@@ -14,9 +14,30 @@
 
 /// Template types for [NativeTemplateStyle].
 enum TemplateType {
-  /// Small layout
+  /// Legacy small template layout.
   small,
 
-  /// Medium layout
+  /// Legacy medium template layout.
   medium,
+
+  /// Compact single-row layout suited for news and chat lists.
+  compactRow,
+
+  /// Social/commerce feed card with top media, header, body, and full-width CTA.
+  cardMediaTop,
+
+  /// Editorial feed card with header, body, bottom media, and full-width CTA.
+  cardMediaBottom,
+
+  /// Horizontal split tile with left media and right text/CTA stack.
+  horizontalSplit,
+
+  /// Video-first spotlight card with compact footer and CTA.
+  videoSpotlight,
+
+  /// Slim native banner strip suited for inline separators.
+  bannerStrip,
 }
+
+/// Alias for [TemplateType] for ergonomic declarative usage.
+typedef NativeAdTemplate = TemplateType;

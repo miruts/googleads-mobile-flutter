@@ -99,6 +99,15 @@ extern GADTNativeTemplateStyleKey const GADTNativeTemplateStyleKeyCornerRadius;
 @property(weak) IBOutlet UILabel *adBadge;
 @property(weak) UIView *rootView;
 
+/// Initializes a programmatic AutoLayout template view without loading a XIB.
+- (instancetype)initProgrammaticWithFrame:(CGRect)frame;
+
+/// Applies the current styles dictionary to subviews.
+- (void)applyStyles;
+
+/// Styles the Ad attribution badge.
+- (void)styleAdBadge;
+
 /// Adds a constraint to the superview so that the template spans the width of
 /// its parent. Does nothing if there is no superview.
 - (void)addHorizontalConstraintsToSuperviewWidth;

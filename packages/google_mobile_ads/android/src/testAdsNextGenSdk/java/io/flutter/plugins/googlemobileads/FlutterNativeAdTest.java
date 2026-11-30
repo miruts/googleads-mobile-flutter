@@ -98,4 +98,50 @@ public class FlutterNativeAdTest {
         () -> NativeAdLoader.load(captor.capture(), any(NativeAdLoaderCallback.class)));
     assertEquals(Constants.REQUEST_AGENT_PREFIX_VERSIONED, captor.getValue().getRequestAgent());
   }
+
+  @Test
+  public void load_withNativeAdOptionsAndTargeting_forwardsAllFields() {
+    FlutterNativeAdOptions options =
+        new FlutterNativeAdOptions(
+            com.google.android.gms.ads.nativead.NativeAdOptions.ADCHOICES_BOTTOM_LEFT,
+            com.google.android.gms.ads.nativead.NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_LANDSCAPE,
+            new FlutterVideoOptions(true, false, true),
+            false,
+            false,
+            true);
+    FlutterAdRequest request =
+        new FlutterAdRequest.Builder()
+            .setKeywords(java.util.List.of("flutter", "ads"))
+            .setContentUrl("https://example.com")
+            .setRequestAgent(Constants.REQUEST_AGENT_PREFIX_VERSIONED)
+            .build();
+
+    FlutterNativeAd nativeAd =
+        new FlutterNativeAd.Builder(context)
+            .setId(3)
+            .setManager(manager)
+            .setAdUnitId("test-ad-unit")
+            .setAdFactory(mock(NativeAdFactory.class))
+            .setRequest(request)
+            .setNativeAdOptions(options)
+            .setFlutterAdLoader(new FlutterAdLoader(context))
+            .build();
+
+    nativeAd.load();
+
+    ArgumentCaptor<NativeAdRequest> captor = ArgumentCaptor.forClass(NativeAdRequest.class);
+    mockedNativeAdLoader.verify(
+        () -> NativeAdLoader.load(captor.capture(), any(NativeAdLoaderCallback.class)));
+    NativeAdRequest built = captor.getValue();
+    assertEquals(Constants.REQUEST_AGENT_PREFIX_VERSIONED, built.getRequestAgent());
+    assertEquals("https://example.com", built.getContentUrl());
+    assertEquals(java.util.Set.of("flutter", "ads"), built.getKeywords());
+    assertEquals(
+        com.google.android.libraries.ads.mobile.sdk.common.AdChoicesPlacement.BOTTOM_LEFT,
+        built.getAdChoicesPlacement());
+    assertEquals(
+        com.google.android.libraries.ads.mobile.sdk.nativead.NativeAd.NativeMediaAspectRatio
+            .LANDSCAPE,
+        built.getMediaAspectRatio());
+  }
 }

@@ -321,9 +321,14 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
         || call.method.equals("MobileAds#getNumAdsAvailable")
         || call.method.equals("MobileAds#getPreloadConfiguration")
         || call.method.equals("MobileAds#getPreloadConfigurations")
+        || call.method.equals("MobileAds#peekAdResponseInfo")
         || call.method.equals("MobileAds#pollAd")) {
       if (flutterAdPreloader != null) {
-        flutterAdPreloader.onMethodCall(call, result);
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(() -> flutterAdPreloader.onMethodCall(call, result));
+        } else {
+          flutterAdPreloader.onMethodCall(call, result);
+        }
       } else {
         result.error("PreloadError", "Preloader not initialized", null);
       }
@@ -343,6 +348,9 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
       case "MobileAds#initialize":
         flutterMobileAds.initialize(context, new FlutterInitializationListener(result));
         break;
+      case "MobileAds#checkConfiguration":
+        result.success(flutterMobileAds.checkConfiguration(context));
+        break;
       case "MobileAds#openAdInspector":
         FlutterAdInspector.openAdInspector(context, flutterMobileAds, result);
         break;
@@ -350,8 +358,16 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
         result.success(flutterMobileAds.getRequestConfiguration());
         break;
       case "MobileAds#updateRequestConfiguration":
-        FlutterRequestConfiguration.updateRequestConfiguration(call);
-        result.success(null);
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(
+              () -> {
+                FlutterRequestConfiguration.updateRequestConfiguration(call);
+                result.success(null);
+              });
+        } else {
+          FlutterRequestConfiguration.updateRequestConfiguration(call);
+          result.success(null);
+        }
         break;
       case "MobileAds#registerWebView":
         Integer webViewId = call.<Integer>argument("webViewId");
@@ -368,13 +384,21 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
                 call.<FlutterAdSize>argument("size"),
                 getBannerAdCreator(context));
         instanceManager.trackAd(bannerAd, call.<Integer>argument("adId"));
-        bannerAd.load();
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(bannerAd::load);
+        } else {
+          bannerAd.load();
+        }
         result.success(null);
         break;
       case "loadNativeAd":
         final String factoryId = call.argument("factoryId");
         final NativeAdFactory factory = nativeAdFactories.get(factoryId);
         final FlutterNativeTemplateStyle templateStyle = call.argument("nativeTemplateStyle");
+        final Double cornerRadius = call.argument("cornerRadius");
+        if (templateStyle != null && cornerRadius != null) {
+          templateStyle.setCornerRadius(cornerRadius);
+        }
         if (factory == null && templateStyle == null) {
           final String message =
               String.format("No NativeAdFactory with id: %s or nativeTemplateStyle", factoryId);
@@ -393,11 +417,14 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
                 .setId(call.<Integer>argument("adId"))
                 .setNativeAdOptions(call.<FlutterNativeAdOptions>argument("nativeAdOptions"))
                 .setFlutterAdLoader(new FlutterAdLoader(context))
-                .setNativeTemplateStyle(
-                    call.<FlutterNativeTemplateStyle>argument("nativeTemplateStyle"))
+                .setNativeTemplateStyle(templateStyle)
                 .build();
         instanceManager.trackAd(nativeAd, call.<Integer>argument("adId"));
-        nativeAd.load();
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(nativeAd::load);
+        } else {
+          nativeAd.load();
+        }
         result.success(null);
         break;
       case "loadInterstitialAd":
@@ -409,7 +436,11 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
                 call.<FlutterAdRequest>argument("request"),
                 new FlutterAdLoader(context));
         instanceManager.trackAd(interstitial, call.<Integer>argument("adId"));
-        interstitial.load();
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(interstitial::load);
+        } else {
+          interstitial.load();
+        }
         result.success(null);
         break;
       case "loadRewardedAd":
@@ -441,7 +472,11 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
         }
 
         instanceManager.trackAd(rewardedAd, requireNonNull(call.<Integer>argument("adId")));
-        rewardedAd.load();
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(rewardedAd::load);
+        } else {
+          rewardedAd.load();
+        }
         result.success(null);
         break;
       case "loadAdManagerBannerAd":
@@ -454,7 +489,11 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
                 call.<FlutterAdManagerAdRequest>argument("request"),
                 getBannerAdCreator(context));
         instanceManager.trackAd(adManagerBannerAd, call.<Integer>argument("adId"));
-        adManagerBannerAd.load();
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(adManagerBannerAd::load);
+        } else {
+          adManagerBannerAd.load();
+        }
         result.success(null);
         break;
       case "loadFluidAd":
@@ -466,7 +505,11 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
                 call.<FlutterAdManagerAdRequest>argument("request"),
                 getBannerAdCreator(context));
         instanceManager.trackAd(fluidAd, call.<Integer>argument("adId"));
-        fluidAd.load();
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(fluidAd::load);
+        } else {
+          fluidAd.load();
+        }
         result.success(null);
         break;
       case "loadAdManagerInterstitialAd":
@@ -479,7 +522,11 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
                 new FlutterAdLoader(context));
         instanceManager.trackAd(
             adManagerInterstitialAd, requireNonNull(call.<Integer>argument("adId")));
-        adManagerInterstitialAd.load();
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(adManagerInterstitialAd::load);
+        } else {
+          adManagerInterstitialAd.load();
+        }
         result.success(null);
         break;
       case "loadRewardedInterstitialAd":
@@ -513,7 +560,11 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
 
         instanceManager.trackAd(
             rewardedInterstitialAd, requireNonNull(call.<Integer>argument("adId")));
-        rewardedInterstitialAd.load();
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(rewardedInterstitialAd::load);
+        } else {
+          rewardedInterstitialAd.load();
+        }
         result.success(null);
         break;
       case "loadAppOpenAd":
@@ -526,7 +577,11 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
                 call.<FlutterAdManagerAdRequest>argument("adManagerRequest"),
                 new FlutterAdLoader(context));
         instanceManager.trackAd(appOpenAd, call.<Integer>argument("adId"));
-        appOpenAd.load();
+        if (flutterMobileAds.isInitInProgress()) {
+          flutterMobileAds.runWhenSdkReady(appOpenAd::load);
+        } else {
+          appOpenAd.load();
+        }
         result.success(null);
         break;
       case "disposeAd":
@@ -594,6 +649,18 @@ public class GoogleMobileAdsPlugin implements FlutterPlugin, ActivityAware, Meth
         flutterMobileAds.openDebugMenu(context, adUnitId);
         result.success(null);
         break;
+      case "getNativeAdIntrinsicHeight":
+        {
+          Integer nativeAdId = call.argument("adId");
+          Number widthDp = call.argument("width");
+          FlutterAd ad = nativeAdId == null ? null : instanceManager.adForId(nativeAdId);
+          if (ad instanceof FlutterNativeAd && widthDp != null) {
+            result.success(((FlutterNativeAd) ad).getIntrinsicHeight(widthDp.doubleValue()));
+          } else {
+            result.success(null);
+          }
+          break;
+        }
       case "getAdSize":
         {
           FlutterAd ad = instanceManager.adForId(call.<Integer>argument("adId"));

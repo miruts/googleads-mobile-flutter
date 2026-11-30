@@ -9,7 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  google_mobile_ads: ^9.2.0
+  google_mobile_ads:
+    path: ../../../packages/google_mobile_ads
 
   cupertino_icons: ^1.0.8
 

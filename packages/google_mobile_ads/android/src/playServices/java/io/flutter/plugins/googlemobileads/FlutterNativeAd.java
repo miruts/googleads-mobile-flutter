@@ -16,6 +16,7 @@ package io.flutter.plugins.googlemobileads;
 
 import android.content.Context;
 import android.util.Log;
+import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.google.android.ads.nativetemplates.TemplateView;
@@ -243,6 +244,27 @@ class FlutterNativeAd extends FlutterAd {
       return new FlutterPlatformView(nativeAdView);
     } else if (templateView != null) {
       return new FlutterPlatformView(templateView);
+    }
+    return null;
+  }
+
+  /** Measures the intrinsic height in logical dp for the given logical width in dp. */
+  @Nullable
+  Double getIntrinsicHeight(double widthDp) {
+    float density = context.getResources().getDisplayMetrics().density;
+    if (density <= 0f) {
+      density = 1f;
+    }
+    int widthPx = Math.max(1, Math.round((float) widthDp * density));
+    if (templateView != null) {
+      int heightPx = templateView.measureIntrinsicHeight(widthPx);
+      return heightPx / (double) density;
+    }
+    if (nativeAdView != null) {
+      int widthSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY);
+      int heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+      nativeAdView.measure(widthSpec, heightSpec);
+      return nativeAdView.getMeasuredHeight() / (double) density;
     }
     return null;
   }

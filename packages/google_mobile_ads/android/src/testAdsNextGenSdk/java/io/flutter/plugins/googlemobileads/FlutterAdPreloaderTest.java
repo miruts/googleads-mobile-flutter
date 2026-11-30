@@ -77,4 +77,40 @@ public class FlutterAdPreloaderTest {
     assertEquals(
         Constants.REQUEST_AGENT_PREFIX_VERSIONED, captor.getValue().getRequest().getRequestAgent());
   }
+
+  @Test
+  public void rewardedInterstitialPreloader_startAndPeek() {
+    try (MockedStatic<
+            com.google.android.libraries.ads.mobile.sdk.rewardedinterstitial
+                .RewardedInterstitialAdPreloader>
+        mockedRi =
+            Mockito.mockStatic(
+                com.google.android.libraries.ads.mobile.sdk.rewardedinterstitial
+                    .RewardedInterstitialAdPreloader.class)) {
+      Map<String, Object> startArgs = new HashMap<>();
+      startArgs.put("preloadId", "ri-1");
+      startArgs.put("adUnitId", "unit-ri");
+      startArgs.put("bufferSize", 2);
+      startArgs.put("className", "RewardedInterstitialAd");
+      startArgs.put("request", null);
+
+      Result startResult = mock(Result.class);
+      preloader.onMethodCall(new MethodCall("MobileAds#startPreloading", startArgs), startResult);
+      mockedRi.verify(
+          () ->
+              com.google.android.libraries.ads.mobile.sdk.rewardedinterstitial
+                  .RewardedInterstitialAdPreloader.start(
+                  eq("ri-1"), any(PreloadConfiguration.class), any(PreloadCallback.class)));
+
+      Map<String, Object> peekArgs = new HashMap<>();
+      peekArgs.put("preloadId", "ri-1");
+      peekArgs.put("className", "RewardedInterstitialAd");
+      Result peekResult = mock(Result.class);
+      preloader.onMethodCall(new MethodCall("MobileAds#peekAdResponseInfo", peekArgs), peekResult);
+      mockedRi.verify(
+          () ->
+              com.google.android.libraries.ads.mobile.sdk.rewardedinterstitial
+                  .RewardedInterstitialAdPreloader.peekAdResponseInfo(eq("ri-1")));
+    }
+  }
 }

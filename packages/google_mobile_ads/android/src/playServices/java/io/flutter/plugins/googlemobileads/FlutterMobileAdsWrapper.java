@@ -15,22 +15,76 @@
 package io.flutter.plugins.googlemobileads;
 
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
 import android.util.Log;
 import android.webkit.WebView;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import com.google.android.gms.ads.MobileAds;
 import com.google.android.gms.ads.OnAdInspectorClosedListener;
 import com.google.android.gms.ads.RequestConfiguration;
 import com.google.android.gms.ads.initialization.OnInitializationCompleteListener;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugins.webviewflutter.WebViewFlutterAndroidExternalApi;
+import java.util.HashMap;
+import java.util.Map;
 
 /** A wrapper around static methods in {@link com.google.android.gms.ads.MobileAds}. */
 public class FlutterMobileAdsWrapper {
 
   private static final String TAG = "FlutterMobileAdsWrapper";
+  private static final String APPLICATION_ID_KEY = "com.google.android.gms.ads.APPLICATION_ID";
+  private static final String SAMPLE_APP_ID = "ca-app-pub-3940256099942544~3347511713";
 
   public FlutterMobileAdsWrapper() {}
+
+  /** Play Services does not require an init gate; always returns false. */
+  public boolean isInitInProgress() {
+    return false;
+  }
+
+  /** Executes immediately on Play Services. */
+  public void runWhenSdkReady(@NonNull Runnable task) {
+    task.run();
+  }
+
+  /** Inspects Android manifest & SDK stack configuration for startup preflight diagnostics. */
+  @NonNull
+  public Map<String, Object> checkConfiguration(@NonNull Context context) {
+    Map<String, Object> info = new HashMap<>();
+    String appId = getApplicationMetaData(context, APPLICATION_ID_KEY);
+    boolean hasAppId = appId != null && !appId.trim().isEmpty();
+    info.put("platform", "android");
+    info.put("sdkStack", "playServices");
+    info.put("hasApplicationId", hasAppId);
+    info.put("applicationId", hasAppId ? appId : null);
+    info.put("isTestApplicationId", SAMPLE_APP_ID.equals(appId));
+    try {
+      info.put("sdkVersion", getVersionString());
+    } catch (Throwable t) {
+      info.put("sdkVersion", "unknown");
+    }
+    return info;
+  }
+
+  @Nullable
+  private String getApplicationMetaData(@NonNull Context context, @NonNull String key) {
+    try {
+      ApplicationInfo appInfo =
+          context
+              .getPackageManager()
+              .getApplicationInfo(context.getPackageName(), PackageManager.GET_META_DATA);
+      Bundle bundle = appInfo.metaData;
+      if (bundle != null && bundle.containsKey(key)) {
+        return bundle.getString(key);
+      }
+    } catch (Exception e) {
+      Log.w(TAG, "Error reading manifest meta-data: " + e.getMessage());
+    }
+    return null;
+  }
 
   /** Initializes the sdk. */
   public void initialize(

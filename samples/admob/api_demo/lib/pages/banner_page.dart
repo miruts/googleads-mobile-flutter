@@ -1,15 +1,21 @@
-import 'dart:io';
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
-// TODO: Replace with `package:material_ui/material_ui.dart` once the minimum
-// supported Flutter version is 3.44+.
-// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-import '../common/app_bar_item.dart';
-import '../common/consent_manager.dart';
-
-/// An example page that loads and displays an anchored adaptive banner ad.
+/// Demonstrates declarative [AnchoredBannerAdWidget] and [InlineBannerAdWidget].
 class BannerPage extends StatefulWidget {
   const BannerPage({super.key});
 
@@ -18,186 +24,74 @@ class BannerPage extends StatefulWidget {
 }
 
 class _BannerPageState extends State<BannerPage> {
-  final _consentManager = ConsentManager.instance;
-  var _isPrivacyOptionsRequired = false;
-  BannerAd? _bannerAd;
-  bool _bannerAdIsLoaded = false;
-  Orientation? _currentOrientation;
-
-  final String _adUnitId = Platform.isAndroid
-      ? 'ca-app-pub-3940256099942544/9214589741'
-      : 'ca-app-pub-3940256099942544/2435281174';
-
-  @override
-  void initState() {
-    super.initState();
-    _getIsPrivacyOptionsRequired();
-  }
+  bool _showOverlay = true;
+  String _status = 'Loading adaptive banners...';
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Banner Ad'), actions: _appBarActions()),
-      body: OrientationBuilder(
-        builder: (context, orientation) {
-          if (_currentOrientation != orientation) {
-            if (_currentOrientation != null) {
-              _bannerAd?.dispose();
-              _bannerAd = null;
-              _bannerAdIsLoaded = false;
-              _loadAd();
-            } else {
-              _loadAd();
-            }
-            _currentOrientation = orientation;
-          }
-          return Stack(
-            children: [
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24.0),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text(
-                        'Anchored Adaptive Banner',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Adapts size based on device width and orientation.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey),
-                      ),
-                      const SizedBox(height: 20),
-                      ElevatedButton(
-                        onPressed: () {
-                          _bannerAd?.dispose();
-                          _bannerAd = null;
-                          setState(() {
-                            _bannerAdIsLoaded = false;
-                          });
-                          _loadAd();
-                        },
-                        child: const Text('Reload Banner Ad'),
-                      ),
-                    ],
+      appBar: AppBar(
+        title: const Text('Adaptive Banners'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'Toggle AdDebugOverlay',
+            onPressed: () => setState(() => _showOverlay = !_showOverlay),
+            icon: Icon(
+              _showOverlay ? Icons.bug_report : Icons.bug_report_outlined,
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: <Widget>[
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: <Widget>[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.info_outline),
+                    title: const Text('Banner Status'),
+                    subtitle: Text(_status),
                   ),
                 ),
-              ),
-              if (_bannerAdIsLoaded && _bannerAd != null)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: SafeArea(
-                    child: SizedBox(
-                      width: _bannerAd!.size.width.toDouble(),
-                      height: _bannerAd!.size.height.toDouble(),
-                      child: AdWidget(ad: _bannerAd!),
-                    ),
+                const SizedBox(height: 16),
+                Text(
+                  'Inline Adaptive Banner (Scrollable Content)',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                InlineBannerAdWidget(
+                  adUnitId: AdUnitId.testBanner,
+                  maxHeight: 250,
+                  showDebugOverlay: _showOverlay,
+                  onLoaded: (_, AdSize size) => setState(
+                    () => _status =
+                        'Inline banner loaded (${size.width}x${size.height})',
+                  ),
+                  onFailed: (AdLoadException error) => setState(
+                    () => _status = 'Inline failed: ${error.reason.name}',
                   ),
                 ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  List<Widget> _appBarActions() {
-    var array = [AppBarItem(AppBarItem.adInpsectorText, 0)];
-
-    if (_isPrivacyOptionsRequired) {
-      array.add(AppBarItem(AppBarItem.privacySettingsText, 1));
-    }
-
-    return <Widget>[
-      PopupMenuButton<AppBarItem>(
-        itemBuilder: (context) => array
-            .map(
-              (item) => PopupMenuItem<AppBarItem>(
-                value: item,
-                child: Text(item.label),
+              ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: AnchoredBannerAdWidget(
+              adUnitId: AdUnitId.testBanner,
+              showDebugOverlay: _showOverlay,
+              onLoaded: (ResponseInfo? info) => setState(
+                () => _status =
+                    'Anchored banner filled via ${info?.toWaterfallReport().winningAdapter?.displayName ?? 'GMA'}',
               ),
-            )
-            .toList(),
-        onSelected: (item) {
-          switch (item.value) {
-            case 0:
-              MobileAds.instance.openAdInspector((error) {});
-            case 1:
-              _consentManager.showPrivacyOptionsForm((formError) {
-                if (formError != null) {
-                  debugPrint('${formError.errorCode}: ${formError.message}');
-                }
-              });
-          }
-        },
+              onFailed: (AdLoadException error) => setState(
+                () => _status = 'Anchored failed: ${error.reason.name}',
+              ),
+            ),
+          ),
+        ],
       ),
-    ];
-  }
-
-  /// Loads an anchored adaptive banner ad.
-  void _loadAd() async {
-    var canRequestAds = await _consentManager.canRequestAds();
-    if (!canRequestAds) {
-      return;
-    }
-
-    if (!mounted) {
-      return;
-    }
-
-    final size = await AdSize.getLargeAnchoredAdaptiveBannerAdSize(
-      MediaQuery.sizeOf(context).width.truncate(),
     );
-
-    if (size == null) {
-      return;
-    }
-
-    BannerAd(
-      adUnitId: _adUnitId,
-      request: const AdRequest(),
-      size: size,
-      listener: BannerAdListener(
-        onAdLoaded: (ad) {
-          debugPrint('Ad was loaded.');
-          if (mounted) {
-            setState(() {
-              _bannerAd = ad as BannerAd;
-              _bannerAdIsLoaded = true;
-            });
-          }
-        },
-        onAdFailedToLoad: (ad, err) {
-          debugPrint('Ad failed to load with error: $err');
-          ad.dispose();
-        },
-        onAdOpened: (Ad ad) => debugPrint('Ad was opened.'),
-        onAdClosed: (Ad ad) => debugPrint('Ad was closed.'),
-        onAdImpression: (Ad ad) => debugPrint('Ad recorded an impression.'),
-        onAdClicked: (Ad ad) => debugPrint('Ad was clicked.'),
-        onAdWillDismissScreen: (Ad ad) => debugPrint('Ad will be dismissed.'),
-      ),
-    ).load();
-  }
-
-  void _getIsPrivacyOptionsRequired() async {
-    if (await _consentManager.isPrivacyOptionsRequired()) {
-      if (mounted) {
-        setState(() {
-          _isPrivacyOptionsRequired = true;
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _bannerAd?.dispose();
-    super.dispose();
   }
 }

@@ -1,0 +1,21 @@
+name: google_mobile_ads_devtools_extension
+description: Flutter DevTools extension for Google Mobile Ads (live ads, preloaders, waterfalls, consent).
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+  flutter: '>=3.24.0'
+
+dependencies:
+  devtools_extensions: ^0.5.1
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

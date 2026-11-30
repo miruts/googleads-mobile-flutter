@@ -1113,6 +1113,25 @@
   }
 }
 
+- (void)onAdLoaded:(GADRewardedInterstitialAd *_Nonnull)ad {
+  ad.fullScreenContentDelegate = self;
+  self->_rewardedInterstitialView = ad;
+  __weak FLTRewardedInterstitialAd *weakSelf = self;
+  ad.paidEventHandler = ^(GADAdValue *_Nonnull value) {
+    if (weakSelf.manager == nil) {
+      return;
+    }
+    [weakSelf.manager
+        onPaidEvent:weakSelf
+              value:[[FLTAdValue alloc]
+                        initWithValue:value.value
+                            precision:(NSInteger)value.precision
+                         currencyCode:value.currencyCode]];
+  };
+
+  [self.manager onAdLoaded:self responseInfo:ad.responseInfo];
+}
+
 @end
 
 #pragma mark - FLTAppOpenAd
@@ -1330,6 +1349,29 @@
 #pragma mark - FlutterPlatformView
 - (UIView *)view {
   return _view;
+}
+
+- (NSNumber *_Nullable)intrinsicHeightForWidth:(CGFloat)width {
+  if (!_view || width <= 0) {
+    return nil;
+  }
+  UIView *target = _view;
+  if ([_view isKindOfClass:[FLTNativeTemplateViewWrapper class]]) {
+    GADTTemplateView *templateView =
+        ((FLTNativeTemplateViewWrapper *)_view).templateView;
+    if (templateView) {
+      target = templateView;
+    }
+  }
+  CGSize targetSize = CGSizeMake(width, UILayoutFittingCompressedSize.height);
+  CGSize fitted = [target
+      systemLayoutSizeFittingSize:targetSize
+      withHorizontalFittingPriority:UILayoutPriorityRequired
+            verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+  if (fitted.height <= 0 || isnan(fitted.height)) {
+    return nil;
+  }
+  return @(fitted.height);
 }
 
 @synthesize manager;

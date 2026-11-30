@@ -233,6 +233,7 @@
       [call.method isEqualToString:@"MobileAds#getNumAdsAvailable"] ||
       [call.method isEqualToString:@"MobileAds#getPreloadConfiguration"] ||
       [call.method isEqualToString:@"MobileAds#getPreloadConfigurations"] ||
+      [call.method isEqualToString:@"MobileAds#peekAdResponseInfo"] ||
       [call.method isEqualToString:@"MobileAds#pollAd"]) {
     if (self->_flutterAdPreloader) {
       [self->_flutterAdPreloader handleMethodCall:call result:result];
@@ -297,6 +298,35 @@
                                result(nil);
                              }
                            }];
+  } else if ([call.method isEqualToString:@"MobileAds#checkConfiguration"]) {
+    NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+    NSString *appId = info[@"GADApplicationIdentifier"];
+    BOOL hasAppId = [appId isKindOfClass:[NSString class]] && appId.length > 0;
+    NSArray *skAdNetworks = info[@"SKAdNetworkItems"];
+    BOOL hasSkAdNetworks =
+        [skAdNetworks isKindOfClass:[NSArray class]] && skAdNetworks.count > 0;
+    BOOL isTestAppId =
+        hasAppId &&
+        [appId isEqualToString:@"ca-app-pub-3940256099942544~1458002511"];
+    result(@{
+      @"platform" : @"ios",
+      @"sdkStack" : @"nonagon",
+      @"hasApplicationId" : @(hasAppId),
+      @"applicationId" : hasAppId ? appId : [NSNull null],
+      @"isTestApplicationId" : @(isTestAppId),
+      @"hasSkAdNetworkItems" : @(hasSkAdNetworks),
+      @"sdkVersion" : GADGetStringFromVersionNumber(
+          GADMobileAds.sharedInstance.versionNumber),
+    });
+  } else if ([call.method isEqualToString:@"getNativeAdIntrinsicHeight"]) {
+    id<FLTAd> ad = [_manager adFor:call.arguments[@"adId"]];
+    NSNumber *width = call.arguments[@"width"];
+    if ([ad isKindOfClass:[FLTNativeAd class]] &&
+        [width isKindOfClass:[NSNumber class]]) {
+      result([(FLTNativeAd *)ad intrinsicHeightForWidth:width.doubleValue]);
+    } else {
+      result(nil);
+    }
   } else if ([call.method isEqualToString:@"MobileAds#getVersionString"]) {
     result(GADGetStringFromVersionNumber(
         GADMobileAds.sharedInstance.versionNumber));

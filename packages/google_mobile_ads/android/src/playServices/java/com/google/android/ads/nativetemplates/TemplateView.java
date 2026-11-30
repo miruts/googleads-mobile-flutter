@@ -16,11 +16,18 @@ package com.google.android.ads.nativetemplates;
 
 import android.content.Context;
 import android.content.res.TypedArray;
+import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.AttributeSet;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -52,6 +59,12 @@ public final class TemplateView extends FrameLayout {
 
   private static final String MEDIUM_TEMPLATE = "medium_template";
   private static final String SMALL_TEMPLATE = "small_template";
+  private static final String COMPACT_ROW_TEMPLATE = "compact_row_template";
+  private static final String CARD_MEDIA_TOP_TEMPLATE = "card_media_top_template";
+  private static final String CARD_MEDIA_BOTTOM_TEMPLATE = "card_media_bottom_template";
+  private static final String HORIZONTAL_SPLIT_TEMPLATE = "horizontal_split_template";
+  private static final String VIDEO_SPOTLIGHT_TEMPLATE = "video_spotlight_template";
+  private static final String BANNER_STRIP_TEMPLATE = "banner_strip_template";
 
   public TemplateView(Context context) {
     super(context);
@@ -81,20 +94,73 @@ public final class TemplateView extends FrameLayout {
     return nativeAdView;
   }
 
-  private void applyStyles() {
+  /** Measures the intrinsic height in pixels for the given width in pixels. */
+  public int measureIntrinsicHeight(int widthPx) {
+    int widthSpec = MeasureSpec.makeMeasureSpec(Math.max(1, widthPx), MeasureSpec.EXACTLY);
+    int heightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+    measure(widthSpec, heightSpec);
+    return getMeasuredHeight();
+  }
 
-    Drawable mainBackground = styles.getMainBackgroundColor();
-    if (mainBackground != null) {
-      background.setBackground(mainBackground);
+  private float dpToPx(float dp) {
+    return TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, dp, getResources().getDisplayMetrics());
+  }
+
+  private void applyStyles() {
+    if (styles == null) {
+      return;
+    }
+
+    Float cornerRadiusDp = styles.getCornerRadius();
+    float cornerRadiusPx = cornerRadiusDp != null && cornerRadiusDp > 0 ? dpToPx(cornerRadiusDp) : 0f;
+
+    ColorDrawable mainBackground = styles.getMainBackgroundColor();
+    if (mainBackground != null && background != null) {
+      if (cornerRadiusPx > 0f) {
+        GradientDrawable bgDrawable = new GradientDrawable();
+        bgDrawable.setColor(mainBackground.getColor());
+        bgDrawable.setCornerRadius(cornerRadiusPx);
+        bgDrawable.setStroke((int) Math.max(1f, dpToPx(1f)), Color.parseColor("#22000000"));
+        background.setBackground(bgDrawable);
+        if (nativeAdView != null) {
+          nativeAdView.setBackground(bgDrawable);
+          nativeAdView.setClipToOutline(true);
+        }
+      } else {
+        background.setBackground(mainBackground);
+      }
       if (primaryView != null) {
-        primaryView.setBackground(mainBackground);
+        primaryView.setBackgroundColor(Color.TRANSPARENT);
       }
       if (secondaryView != null) {
-        secondaryView.setBackground(mainBackground);
+        secondaryView.setBackgroundColor(Color.TRANSPARENT);
       }
       if (tertiaryView != null) {
-        tertiaryView.setBackground(mainBackground);
+        tertiaryView.setBackgroundColor(Color.TRANSPARENT);
       }
+    } else if (cornerRadiusPx > 0f && background != null) {
+      GradientDrawable bgDrawable = new GradientDrawable();
+      bgDrawable.setColor(Color.WHITE);
+      bgDrawable.setCornerRadius(cornerRadiusPx);
+      bgDrawable.setStroke((int) Math.max(1f, dpToPx(1f)), Color.parseColor("#E0E0E0"));
+      background.setBackground(bgDrawable);
+      if (nativeAdView != null) {
+        nativeAdView.setBackground(bgDrawable);
+        nativeAdView.setClipToOutline(true);
+      }
+    }
+
+    if (cornerRadiusPx > 0f && iconView != null) {
+      final float iconRadius = Math.min(cornerRadiusPx, dpToPx(12f));
+      iconView.setOutlineProvider(
+          new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+              outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), iconRadius);
+            }
+          });
+      iconView.setClipToOutline(true);
     }
 
     Typeface primary = styles.getPrimaryTextTypeface();
@@ -153,9 +219,21 @@ public final class TemplateView extends FrameLayout {
       tertiaryView.setTextSize(tertiaryTextSize);
     }
 
-    Drawable ctaBackground = styles.getCallToActionBackgroundColor();
-    if (ctaBackground != null && callToActionView != null) {
-      callToActionView.setBackground(ctaBackground);
+    ColorDrawable ctaBackground = styles.getCallToActionBackgroundColor();
+    if (callToActionView != null) {
+      if (ctaBackground != null && cornerRadiusPx > 0f) {
+        GradientDrawable ctaDrawable = new GradientDrawable();
+        ctaDrawable.setColor(ctaBackground.getColor());
+        ctaDrawable.setCornerRadius(cornerRadiusPx);
+        callToActionView.setBackground(ctaDrawable);
+      } else if (ctaBackground != null) {
+        callToActionView.setBackground(ctaBackground);
+      } else if (cornerRadiusPx > 0f) {
+        GradientDrawable ctaDrawable = new GradientDrawable();
+        ctaDrawable.setColor(Color.parseColor("#4285F4"));
+        ctaDrawable.setCornerRadius(cornerRadiusPx);
+        callToActionView.setBackground(ctaDrawable);
+      }
     }
 
     Drawable primaryBackground = styles.getPrimaryTextBackgroundColor();
@@ -196,41 +274,56 @@ public final class TemplateView extends FrameLayout {
 
     String secondaryText;
 
-    nativeAdView.setCallToActionView(callToActionView);
-    nativeAdView.setHeadlineView(primaryView);
-    nativeAdView.setMediaView(mediaView);
-    secondaryView.setVisibility(VISIBLE);
+    if (callToActionView != null) {
+      nativeAdView.setCallToActionView(callToActionView);
+      callToActionView.setText(cta);
+    }
+    if (primaryView != null) {
+      nativeAdView.setHeadlineView(primaryView);
+      primaryView.setText(headline);
+    }
+    if (mediaView != null) {
+      nativeAdView.setMediaView(mediaView);
+    }
     if (adHasOnlyStore(nativeAd)) {
-      nativeAdView.setStoreView(secondaryView);
+      if (secondaryView != null) {
+        nativeAdView.setStoreView(secondaryView);
+      }
       secondaryText = store;
     } else if (!TextUtils.isEmpty(advertiser)) {
-      nativeAdView.setAdvertiserView(secondaryView);
+      if (secondaryView != null) {
+        nativeAdView.setAdvertiserView(secondaryView);
+      }
       secondaryText = advertiser;
     } else {
       secondaryText = "";
     }
 
-    primaryView.setText(headline);
-    callToActionView.setText(cta);
-
-    //  Set the secondary view to be the star rating if available.
-    if (starRating != null && starRating > 0) {
-      secondaryView.setVisibility(GONE);
+    if (ratingBar != null && starRating != null && starRating > 0) {
+      if (secondaryView != null) {
+        secondaryView.setVisibility(GONE);
+      }
       ratingBar.setVisibility(VISIBLE);
       ratingBar.setRating(starRating.floatValue());
-
       nativeAdView.setStarRatingView(ratingBar);
     } else {
-      secondaryView.setText(secondaryText);
-      secondaryView.setVisibility(VISIBLE);
-      ratingBar.setVisibility(GONE);
+      if (secondaryView != null) {
+        secondaryView.setText(secondaryText);
+        secondaryView.setVisibility(VISIBLE);
+      }
+      if (ratingBar != null) {
+        ratingBar.setVisibility(GONE);
+      }
     }
 
-    if (icon != null) {
-      iconView.setVisibility(VISIBLE);
-      iconView.setImageDrawable(icon.getDrawable());
-    } else {
-      iconView.setVisibility(GONE);
+    if (iconView != null) {
+      if (icon != null) {
+        iconView.setVisibility(VISIBLE);
+        iconView.setImageDrawable(icon.getDrawable());
+        nativeAdView.setIconView(iconView);
+      } else {
+        iconView.setVisibility(GONE);
+      }
     }
 
     if (tertiaryView != null) {
@@ -244,10 +337,11 @@ public final class TemplateView extends FrameLayout {
   /**
    * To prevent memory leaks, make sure to destroy your ad when you don't need it anymore. This
    * method does not destroy the template view.
-   * https://developers.google.com/admob/android/native-unified#destroy_ad
    */
   public void destroyNativeAd() {
-    nativeAd.destroy();
+    if (nativeAd != null) {
+      nativeAd.destroy();
+    }
   }
 
   public String getTemplateTypeName() {
@@ -255,12 +349,23 @@ public final class TemplateView extends FrameLayout {
       return MEDIUM_TEMPLATE;
     } else if (templateType == R.layout.gnt_small_template_view) {
       return SMALL_TEMPLATE;
+    } else if (templateType == R.layout.gnt_compact_row_template_view) {
+      return COMPACT_ROW_TEMPLATE;
+    } else if (templateType == R.layout.gnt_card_media_top_template_view) {
+      return CARD_MEDIA_TOP_TEMPLATE;
+    } else if (templateType == R.layout.gnt_card_media_bottom_template_view) {
+      return CARD_MEDIA_BOTTOM_TEMPLATE;
+    } else if (templateType == R.layout.gnt_horizontal_split_template_view) {
+      return HORIZONTAL_SPLIT_TEMPLATE;
+    } else if (templateType == R.layout.gnt_video_spotlight_template_view) {
+      return VIDEO_SPOTLIGHT_TEMPLATE;
+    } else if (templateType == R.layout.gnt_banner_strip_template_view) {
+      return BANNER_STRIP_TEMPLATE;
     }
     return "";
   }
 
   private void initView(Context context, AttributeSet attributeSet) {
-
     TypedArray attributes =
         context.getTheme().obtainStyledAttributes(attributeSet, R.styleable.TemplateView, 0, 0);
 
@@ -285,7 +390,9 @@ public final class TemplateView extends FrameLayout {
     tertiaryView = (TextView) findViewById(R.id.body);
 
     ratingBar = (RatingBar) findViewById(R.id.rating_bar);
-    ratingBar.setEnabled(false);
+    if (ratingBar != null) {
+      ratingBar.setEnabled(false);
+    }
 
     callToActionView = (Button) findViewById(R.id.cta);
     iconView = (ImageView) findViewById(R.id.icon);

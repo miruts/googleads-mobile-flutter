@@ -108,6 +108,16 @@ class AdInstanceManager {
     FlutterResponseInfo flutterResponseInfo =
         (responseInfo == null) ? null : new FlutterResponseInfo(responseInfo);
     arguments.put("responseInfo", flutterResponseInfo);
+    FlutterAd ad = adForId(adId);
+    FlutterRewardedAd.FlutterRewardItem rewardItem = null;
+    if (ad instanceof FlutterRewardedAd) {
+      rewardItem = ((FlutterRewardedAd) ad).getRewardItem();
+    } else if (ad instanceof FlutterRewardedInterstitialAd) {
+      rewardItem = ((FlutterRewardedInterstitialAd) ad).getRewardItem();
+    }
+    if (rewardItem != null) {
+      arguments.put("rewardItem", rewardItem);
+    }
     invokeOnAdEvent(arguments);
   }
 

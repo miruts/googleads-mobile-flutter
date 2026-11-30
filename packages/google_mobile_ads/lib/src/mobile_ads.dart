@@ -16,7 +16,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import 'ad_inspector_containers.dart';
 import 'ad_instance_manager.dart';
-import 'request_configuration.dart';
+import 'diagnostics/vm_service_extensions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -41,6 +41,26 @@ class MobileAds {
 
   /// Shared instance to initialize the AdMob SDK.
   static MobileAds get instance => _instance;
+
+  /// One-call startup orchestration shortcut delegating to [instance].
+  static Future<BootstrapResult> bootstrap({
+    ConsentOptions consent = const ConsentOptions(),
+    RequestConfiguration? requestConfiguration,
+    List<AdPlacement<dynamic>> preload = const <AdPlacement<dynamic>>[],
+    AdTelemetryObserver? observer,
+    bool runPreflightInDebug = true,
+  }) {
+    return MobileAdsBootstrap(_instance).bootstrap(
+      consent: consent,
+      requestConfiguration: requestConfiguration,
+      preload: preload,
+      observer: observer,
+      runPreflightInDebug: runPreflightInDebug,
+    );
+  }
+
+  /// Diagnostics and telemetry hub for ad events and observers.
+  AdDiagnostics get diagnostics => AdDiagnostics.instance;
 
   /// Initializes the Google Mobile Ads SDK.
   ///
@@ -149,6 +169,7 @@ class MobileAds {
   /// This is a workaround for https://github.com/flutter/flutter/issues/7160.
   void _init() {
     instanceManager.channel.invokeMethod('_init');
+    AdVmServiceExtensions.registerIfDebug();
   }
 }
 

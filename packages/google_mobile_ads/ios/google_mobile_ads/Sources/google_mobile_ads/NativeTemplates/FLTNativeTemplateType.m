@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #import "FLTNativeTemplateType.h"
+#import "GADTProgrammaticTemplateView.h"
 
 #ifndef SWIFTPM_MODULE_BUNDLE
     #define SWIFTPM_MODULE_BUNDLE [NSBundle bundleForClass:[self class]]
@@ -43,6 +44,23 @@
 }
 
 - (GADTTemplateView *_Nonnull)templateView {
+  switch (_intValue) {
+  case 2:
+    return [[GADTCompactRowTemplateView alloc] initWithFrame:CGRectZero];
+  case 3:
+    return [[GADTCardMediaTopTemplateView alloc] initWithFrame:CGRectZero];
+  case 4:
+    return [[GADTCardMediaBottomTemplateView alloc] initWithFrame:CGRectZero];
+  case 5:
+    return [[GADTHorizontalSplitTemplateView alloc] initWithFrame:CGRectZero];
+  case 6:
+    return [[GADTVideoSpotlightTemplateView alloc] initWithFrame:CGRectZero];
+  case 7:
+    return [[GADTBannerStripTemplateView alloc] initWithFrame:CGRectZero];
+  default:
+    break;
+  }
+
   // Bundle file name is declared in Package.swift or podspec
   NSBundle *adsBundle = nil;
 

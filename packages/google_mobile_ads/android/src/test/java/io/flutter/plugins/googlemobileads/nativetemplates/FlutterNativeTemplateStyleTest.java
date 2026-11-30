@@ -212,4 +212,15 @@ public class FlutterNativeTemplateStyleTest {
     assertEquals(templateStyle.getTertiaryTextSize(), 1000f, 0);
     assertEquals(templateStyle.getTertiaryTextTypeface(), mockTertiaryTypeface);
   }
+
+  @Test
+  public void testAsNativeTemplateStyle_cornerRadiusForwarded() {
+    FlutterNativeTemplateStyle flutterNativeTemplateStyle =
+        new FlutterNativeTemplateStyle(
+            FlutterNativeTemplateType.CARD_MEDIA_TOP, null, null, null, null, null, 16.0);
+
+    NativeTemplateStyle templateStyle = flutterNativeTemplateStyle.asNativeTemplateStyle();
+
+    assertEquals(Float.valueOf(16.0f), templateStyle.getCornerRadius());
+  }
 }

@@ -19,6 +19,8 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.webkit.WebView;
 import androidx.annotation.NonNull;
@@ -27,33 +29,103 @@ import androidx.annotation.VisibleForTesting;
 import com.google.android.libraries.ads.mobile.sdk.MobileAds;
 import com.google.android.libraries.ads.mobile.sdk.common.OnAdInspectorClosedListener;
 import com.google.android.libraries.ads.mobile.sdk.common.RequestConfiguration;
+import com.google.android.libraries.ads.mobile.sdk.initialization.AdapterStatus;
 import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationConfig;
+import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationStatus;
 import com.google.android.libraries.ads.mobile.sdk.initialization.OnAdapterInitializationCompleteListener;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugins.webviewflutter.WebViewFlutterAndroidExternalApi;
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Queue;
 
-/** A wrapper around static methods in {@link com.google.android.gms.ads.MobileAds}. */
+/** A wrapper around static methods in {@link MobileAds}. */
 public class FlutterMobileAdsWrapper {
 
   private static final String TAG = "FlutterMobileAdsWrapper";
   private static final String APPLICATION_ID_KEY = "com.google.android.gms.ads.APPLICATION_ID";
+  private static final String SAMPLE_APP_ID = "ca-app-pub-3940256099942544~3347511713";
   private static boolean disableMediationAdapterInitialization = false;
 
+  private final Handler mainHandler = new Handler(Looper.getMainLooper());
+  private final Object gateLock = new Object();
+  private final Queue<Runnable> pendingTasks = new ArrayDeque<>();
+  private volatile boolean initInProgress = false;
+
   public FlutterMobileAdsWrapper() {}
+
+  /** Returns true while Decagon SDK core initialization is still in flight. */
+  public boolean isInitInProgress() {
+    return initInProgress;
+  }
+
+  /** Queues a task until Decagon SDK initialization finishes, or runs immediately if ready. */
+  public void runWhenSdkReady(@NonNull Runnable task) {
+    synchronized (gateLock) {
+      if (initInProgress) {
+        pendingTasks.add(task);
+        return;
+      }
+    }
+    task.run();
+  }
+
+  private void markSdkReady() {
+    final Queue<Runnable> toDrain;
+    synchronized (gateLock) {
+      initInProgress = false;
+      if (pendingTasks.isEmpty()) {
+        return;
+      }
+      toDrain = new ArrayDeque<>(pendingTasks);
+      pendingTasks.clear();
+    }
+    mainHandler.post(
+        () -> {
+          while (!toDrain.isEmpty()) {
+            Runnable task = toDrain.poll();
+            if (task != null) {
+              task.run();
+            }
+          }
+        });
+  }
 
   /** Initializes the sdk. */
   public void initialize(
       @NonNull Context context, @NonNull OnAdapterInitializationCompleteListener listener) {
     final String appId = getApplicationMetaData(context, APPLICATION_ID_KEY);
 
-    if (appId == null) {
-      Log.e(TAG, "Application ID is null. Cannot initialize the Google Mobile Ads SDK.");
+    if (appId == null || appId.trim().isEmpty()) {
+      final String message =
+          "Missing com.google.android.gms.ads.APPLICATION_ID meta-data in AndroidManifest.xml.";
+      Log.e(TAG, message);
+      markSdkReady();
+      if (listener instanceof FlutterInitializationListener) {
+        ((FlutterInitializationListener) listener).onInitializationError("APP_ID_MISSING", message);
+      } else {
+        listener.onAdapterInitializationComplete(
+            new InitializationStatus() {
+              @NonNull
+              @Override
+              public Map<String, AdapterStatus> getAdapterStatusMap() {
+                return Collections.emptyMap();
+              }
+
+              @Override
+              public int getTotalLatency() {
+                return 0;
+              }
+            });
+      }
       return;
     }
 
     InitializationConfig.Builder configBuilder = new InitializationConfig.Builder(appId);
-    if(disableMediationAdapterInitialization) {
+    if (disableMediationAdapterInitialization) {
       configBuilder.disableMediationAdapterInitialization();
     }
     configBuilder.setRequestConfiguration(
@@ -61,14 +133,37 @@ public class FlutterMobileAdsWrapper {
     FlutterRequestConfiguration.clearPendingRequestConfiguration();
     setPlugin(configBuilder);
     InitializationConfig config = configBuilder.build();
+    synchronized (gateLock) {
+      initInProgress = true;
+    }
     new Thread(
-            new Runnable() {
-              @Override
-              public void run() {
+            () -> {
+              try {
                 MobileAds.initialize(context, config, listener);
+              } finally {
+                markSdkReady();
               }
             })
         .start();
+  }
+
+  /** Inspects Android manifest & SDK stack configuration for startup preflight diagnostics. */
+  @NonNull
+  public Map<String, Object> checkConfiguration(@NonNull Context context) {
+    Map<String, Object> info = new HashMap<>();
+    String appId = getApplicationMetaData(context, APPLICATION_ID_KEY);
+    boolean hasAppId = appId != null && !appId.trim().isEmpty();
+    info.put("platform", "android");
+    info.put("sdkStack", "adsNextGenSdk");
+    info.put("hasApplicationId", hasAppId);
+    info.put("applicationId", hasAppId ? appId : null);
+    info.put("isTestApplicationId", SAMPLE_APP_ID.equals(appId));
+    try {
+      info.put("sdkVersion", getVersionString());
+    } catch (Throwable t) {
+      info.put("sdkVersion", "unknown");
+    }
+    return info;
   }
 
   @VisibleForTesting
@@ -107,11 +202,21 @@ public class FlutterMobileAdsWrapper {
   public FlutterRequestConfiguration getRequestConfiguration() {
     RequestConfiguration rc = FlutterRequestConfiguration.getCurrentRequestConfiguration();
     return new FlutterRequestConfiguration.Builder()
-        .setMaxAdContentRating(rc.getMaxAdContentRating() != null ? rc.getMaxAdContentRating().getValue() : null)
-        .setTagForChildDirectedTreatment(rc.getTagForChildDirectedTreatment() != null ? rc.getTagForChildDirectedTreatment().getValue() : null)
-        .setTagForUnderAgeOfConsent(rc.getTagForUnderAgeOfConsent() != null ? rc.getTagForUnderAgeOfConsent().getValue() : null)
+        .setMaxAdContentRating(
+            rc.getMaxAdContentRating() != null ? rc.getMaxAdContentRating().getValue() : null)
+        .setTagForChildDirectedTreatment(
+            rc.getTagForChildDirectedTreatment() != null
+                ? rc.getTagForChildDirectedTreatment().getValue()
+                : null)
+        .setTagForUnderAgeOfConsent(
+            rc.getTagForUnderAgeOfConsent() != null
+                ? rc.getTagForUnderAgeOfConsent().getValue()
+                : null)
         .setTestDeviceIds(rc.getTestDeviceIds())
-        .setAgeRestrictedTreatment(rc.getAgeRestrictedTreatment() != null ? rc.getAgeRestrictedTreatment().ordinal() : null)
+        .setAgeRestrictedTreatment(
+            rc.getAgeRestrictedTreatment() != null
+                ? rc.getAgeRestrictedTreatment().ordinal()
+                : null)
         .build();
   }
 

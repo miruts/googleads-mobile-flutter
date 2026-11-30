@@ -55,16 +55,31 @@ class PreloadConfiguration {
 
 /// An internal class managing the preloading of fullscreen ads.
 abstract class _AdPreloader {
-  static final Map<String, PreloadableAd Function()> _preloadedAds =
-      <String, PreloadableAd Function()>{};
+  static final Map<(String, String), PreloadConfiguration> _configurations =
+      <(String, String), PreloadConfiguration>{};
 
   static String _getClassName<T extends PreloadableAd>() {
     if (T == InterstitialAd) {
       return 'InterstitialAd';
     } else if (T == RewardedAd) {
       return 'RewardedAd';
+    } else if (T == RewardedInterstitialAd) {
+      return 'RewardedInterstitialAd';
     } else if (T == AppOpenAd) {
       return 'AppOpenAd';
+    }
+    throw ArgumentError('Unsupported PreloadableAd type: $T');
+  }
+
+  static AdFormat _getAdFormat<T extends PreloadableAd>() {
+    if (T == InterstitialAd) {
+      return AdFormat.interstitial;
+    } else if (T == RewardedAd) {
+      return AdFormat.rewarded;
+    } else if (T == RewardedInterstitialAd) {
+      return AdFormat.rewardedInterstitial;
+    } else if (T == AppOpenAd) {
+      return AdFormat.appOpen;
     }
     throw ArgumentError('Unsupported PreloadableAd type: $T');
   }
@@ -90,6 +105,15 @@ abstract class _AdPreloader {
           onAdFailedToLoad: (_) {},
         ),
       );
+    } else if (T == RewardedInterstitialAd) {
+      return RewardedInterstitialAd._(
+        adUnitId: config.adUnitId,
+        request: config.request,
+        rewardedInterstitialAdLoadCallback: RewardedInterstitialAdLoadCallback(
+          onAdLoaded: (_) {},
+          onAdFailedToLoad: (_) {},
+        ),
+      );
     } else if (T == AppOpenAd) {
       return AppOpenAd._(
         adUnitId: config.adUnitId,
@@ -109,39 +133,80 @@ abstract class _AdPreloader {
     required PreloadConfiguration preloadConfiguration,
     required PreloadCallback callback,
   }) async {
-    _preloadedAds[preloadId] = () => _createAd<T>(preloadConfiguration)!;
-    instanceManager.registerPreloadCallback(preloadId, callback);
+    final String className = _getClassName<T>();
+    final AdFormat format = _getAdFormat<T>();
+    _configurations[(className, preloadId)] = preloadConfiguration;
+    instanceManager.registerPreloadCallback(
+      preloadId,
+      callback,
+      className: className,
+    );
+    AdDiagnostics.instance.updatePreloadBuffer(
+      PreloaderBufferSnapshot(
+        preloadId: preloadId,
+        adUnitId: preloadConfiguration.adUnitId,
+        format: format,
+        bufferSize: preloadConfiguration.bufferSize,
+        availableCount: 0,
+      ),
+    );
+    AdDiagnostics.instance.record(
+      AdPreloadEvent(
+        preloadId: preloadId,
+        format: format,
+        action: 'started',
+        bufferSize: preloadConfiguration.bufferSize,
+      ),
+    );
     await instanceManager.channel
         .invokeMethod<void>('MobileAds#startPreloading', <String, dynamic>{
           'preloadId': preloadId,
           'adUnitId': preloadConfiguration.adUnitId,
           'bufferSize': preloadConfiguration.bufferSize,
           'request': preloadConfiguration.request,
-          'className': _getClassName<T>(),
+          'className': className,
         });
   }
 
   /// Polls a preloaded ad for the given [preloadId].
   static Future<T?> pollAd<T extends PreloadableAd>(String preloadId) async {
+    final String className = _getClassName<T>();
+    final AdFormat format = _getAdFormat<T>();
     final int adId = instanceManager.nextAdId();
     final Map<dynamic, dynamic>? res = await instanceManager.channel
         .invokeMethod<Map<dynamic, dynamic>>(
           'MobileAds#pollAd',
           <String, dynamic>{
             'preloadId': preloadId,
-            'className': _getClassName<T>(),
+            'className': className,
             'adId': adId,
           },
         );
 
     if (res != null) {
       final String adUnitId = res['adUnitId'] as String? ?? '';
-      final T? ad =
-          _preloadedAds[preloadId]?.call() as T? ??
-          _createAd<T>(PreloadConfiguration(adUnitId: adUnitId)) as T?;
+      final PreloadConfiguration config =
+          _configurations[(className, preloadId)] ??
+          PreloadConfiguration(adUnitId: adUnitId);
+      final T? ad = _createAd<T>(config) as T?;
       if (ad != null) {
         ad.responseInfo = res['responseInfo'] as ResponseInfo?;
+        final RewardItem? rewardItem = res['rewardItem'] as RewardItem?;
+        if (rewardItem != null) {
+          if (ad is RewardedAd) {
+            ad.rewardItem = rewardItem;
+          } else if (ad is RewardedInterstitialAd) {
+            ad.rewardItem = rewardItem;
+          }
+        }
         instanceManager.trackAd(ad, adId);
+        AdDiagnostics.instance.record(
+          AdPreloadEvent(
+            preloadId: preloadId,
+            format: format,
+            action: 'polled',
+          ),
+        );
         return ad;
       }
     }
@@ -150,26 +215,34 @@ abstract class _AdPreloader {
 
   /// Destroys the preloader for the given [preloadId].
   static Future<void> destroy<T extends PreloadableAd>(String preloadId) async {
-    _preloadedAds.remove(preloadId);
-    instanceManager.unregisterPreloadCallback(preloadId);
+    final String className = _getClassName<T>();
+    final AdFormat format = _getAdFormat<T>();
+    _configurations.remove((className, preloadId));
+    instanceManager.unregisterPreloadCallback(preloadId, className: className);
+    AdDiagnostics.instance.removePreloadBuffer(format, preloadId);
+    AdDiagnostics.instance.record(
+      AdPreloadEvent(
+        preloadId: preloadId,
+        format: format,
+        action: 'destroyed',
+      ),
+    );
     await instanceManager.channel.invokeMethod<void>(
       'MobileAds#destroyPreloader',
-      <String, dynamic>{
-        'preloadId': preloadId,
-        'className': _getClassName<T>(),
-      },
+      <String, dynamic>{'preloadId': preloadId, 'className': className},
     );
   }
 
   /// Destroys all preloaders for the given class type [T].
   static Future<void> destroyAll<T extends PreloadableAd>() async {
-    _preloadedAds.removeWhere(
-      (String key, PreloadableAd Function() factory) => factory() is T,
-    );
-    instanceManager.clearAllPreloadCallbacks();
+    final String className = _getClassName<T>();
+    final AdFormat format = _getAdFormat<T>();
+    _configurations.removeWhere(((String, String) key, _) => key.$1 == className);
+    instanceManager.clearPreloadCallbacksForFormat(className);
+    AdDiagnostics.instance.clearPreloadBuffersForFormat(format);
     await instanceManager.channel.invokeMethod<void>(
       'MobileAds#destroyAllPreloaders',
-      <String, dynamic>{'className': _getClassName<T>()},
+      <String, dynamic>{'className': className},
     );
   }
 
@@ -201,34 +274,44 @@ abstract class _AdPreloader {
     return count ?? 0;
   }
 
+  /// Peeks at the [ResponseInfo] of the next buffered ad without consuming it.
+  static Future<ResponseInfo?> peekAdResponseInfo<T extends PreloadableAd>(
+    String preloadId,
+  ) async {
+    return instanceManager.peekPreloadedResponseInfo(
+      _getClassName<T>(),
+      preloadId,
+    );
+  }
+
   /// Returns the configuration for the given [preloadId].
   static Future<PreloadConfiguration?>
   getConfiguration<T extends PreloadableAd>(String preloadId) async {
+    final String className = _getClassName<T>();
     final Map<dynamic, dynamic>? map = await instanceManager.channel
         .invokeMethod<Map<dynamic, dynamic>>(
           'MobileAds#getPreloadConfiguration',
-          <String, dynamic>{
-            'preloadId': preloadId,
-            'className': _getClassName<T>(),
-          },
+          <String, dynamic>{'preloadId': preloadId, 'className': className},
         );
     if (map == null) {
       return null;
     }
+    final PreloadConfiguration? cached = _configurations[(className, preloadId)];
     return PreloadConfiguration(
       adUnitId: map['adUnitId'] as String,
       bufferSize: map['bufferSize'] as int,
-      request: const AdRequest(),
+      request: cached?.request ?? const AdRequest(),
     );
   }
 
   /// Returns all active configurations.
   static Future<Map<String, PreloadConfiguration>>
   getConfigurations<T extends PreloadableAd>() async {
+    final String className = _getClassName<T>();
     final Map<dynamic, dynamic>? map = await instanceManager.channel
         .invokeMethod<Map<dynamic, dynamic>>(
           'MobileAds#getPreloadConfigurations',
-          <String, dynamic>{'className': _getClassName<T>()},
+          <String, dynamic>{'className': className},
         );
     if (map == null) {
       return <String, PreloadConfiguration>{};
@@ -239,10 +322,11 @@ abstract class _AdPreloader {
       final String key = entry.key as String;
       final Map<dynamic, dynamic> configMap =
           entry.value as Map<dynamic, dynamic>;
+      final PreloadConfiguration? cached = _configurations[(className, key)];
       result[key] = PreloadConfiguration(
         adUnitId: configMap['adUnitId'] as String,
         bufferSize: configMap['bufferSize'] as int,
-        request: const AdRequest(),
+        request: cached?.request ?? const AdRequest(),
       );
     }
     return result;
@@ -267,6 +351,11 @@ abstract class InterstitialAdPreloader extends _AdPreloader {
   /// Polls a preloaded ad for the given [preloadId].
   static Future<InterstitialAd?> pollAd(String preloadId) {
     return _AdPreloader.pollAd<InterstitialAd>(preloadId);
+  }
+
+  /// Peeks at the [ResponseInfo] of the next preloaded ad without consuming it.
+  static Future<ResponseInfo?> peekAdResponseInfo(String preloadId) {
+    return _AdPreloader.peekAdResponseInfo<InterstitialAd>(preloadId);
   }
 
   /// Destroys the preloader for the given [preloadId].
@@ -320,6 +409,11 @@ abstract class RewardedAdPreloader extends _AdPreloader {
     return _AdPreloader.pollAd<RewardedAd>(preloadId);
   }
 
+  /// Peeks at the [ResponseInfo] of the next preloaded ad without consuming it.
+  static Future<ResponseInfo?> peekAdResponseInfo(String preloadId) {
+    return _AdPreloader.peekAdResponseInfo<RewardedAd>(preloadId);
+  }
+
   /// Destroys the preloader for the given [preloadId].
   static Future<void> destroy(String preloadId) {
     return _AdPreloader.destroy<RewardedAd>(preloadId);
@@ -351,6 +445,62 @@ abstract class RewardedAdPreloader extends _AdPreloader {
   }
 }
 
+/// A preloader for [RewardedInterstitialAd]s.
+abstract class RewardedInterstitialAdPreloader extends _AdPreloader {
+  /// Starts preloading ads for the given [preloadId] and [preloadConfiguration].
+  static Future<void> start({
+    required String preloadId,
+    required PreloadConfiguration preloadConfiguration,
+    required PreloadCallback callback,
+  }) {
+    return _AdPreloader.start<RewardedInterstitialAd>(
+      preloadId: preloadId,
+      preloadConfiguration: preloadConfiguration,
+      callback: callback,
+    );
+  }
+
+  /// Polls a preloaded ad for the given [preloadId].
+  static Future<RewardedInterstitialAd?> pollAd(String preloadId) {
+    return _AdPreloader.pollAd<RewardedInterstitialAd>(preloadId);
+  }
+
+  /// Peeks at the [ResponseInfo] of the next preloaded ad without consuming it.
+  static Future<ResponseInfo?> peekAdResponseInfo(String preloadId) {
+    return _AdPreloader.peekAdResponseInfo<RewardedInterstitialAd>(preloadId);
+  }
+
+  /// Destroys the preloader for the given [preloadId].
+  static Future<void> destroy(String preloadId) {
+    return _AdPreloader.destroy<RewardedInterstitialAd>(preloadId);
+  }
+
+  /// Destroys all preloaders of this format.
+  static Future<void> destroyAll() {
+    return _AdPreloader.destroyAll<RewardedInterstitialAd>();
+  }
+
+  /// Checks if an ad is available for the given [preloadId].
+  static Future<bool> isAdAvailable(String preloadId) {
+    return _AdPreloader.isAdAvailable<RewardedInterstitialAd>(preloadId);
+  }
+
+  /// Returns the number of preloaded ads available for the given [preloadId].
+  static Future<int> getNumAdsAvailable(String preloadId) {
+    return _AdPreloader.getNumAdsAvailable<RewardedInterstitialAd>(preloadId);
+  }
+
+  /// Returns the configuration for the given [preloadId].
+  static Future<PreloadConfiguration?> getConfiguration(String preloadId) {
+    return _AdPreloader.getConfiguration<RewardedInterstitialAd>(preloadId);
+  }
+
+  /// Returns all active configurations.
+  static Future<Map<String, PreloadConfiguration>> getConfigurations() {
+    return _AdPreloader.getConfigurations<RewardedInterstitialAd>();
+  }
+}
+
 /// A preloader for [AppOpenAd]s.
 abstract class AppOpenAdPreloader extends _AdPreloader {
   /// Starts preloading ads for the given [preloadId] and [preloadConfiguration].
@@ -369,6 +519,11 @@ abstract class AppOpenAdPreloader extends _AdPreloader {
   /// Polls a preloaded ad for the given [preloadId].
   static Future<AppOpenAd?> pollAd(String preloadId) {
     return _AdPreloader.pollAd<AppOpenAd>(preloadId);
+  }
+
+  /// Peeks at the [ResponseInfo] of the next preloaded ad without consuming it.
+  static Future<ResponseInfo?> peekAdResponseInfo(String preloadId) {
+    return _AdPreloader.peekAdResponseInfo<AppOpenAd>(preloadId);
   }
 
   /// Destroys the preloader for the given [preloadId].

@@ -14,13 +14,15 @@
 
 package io.flutter.plugins.googlemobileads;
 
+import android.os.Handler;
+import android.os.Looper;
 import androidx.annotation.NonNull;
 import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationStatus;
 import com.google.android.libraries.ads.mobile.sdk.initialization.OnAdapterInitializationCompleteListener;
 import io.flutter.plugin.common.MethodChannel.Result;
 
 /**
- * An {@link OnAdapterInitializationCompleteListener} that invokes result.success() at most once.
+ * An {@link OnAdapterInitializationCompleteListener} that invokes result at most once.
  */
 public final class FlutterInitializationListener
     implements OnAdapterInitializationCompleteListener {
@@ -40,7 +42,17 @@ public final class FlutterInitializationListener
     if (isInitializationCompleted) {
       return;
     }
-    result.success(new FlutterInitializationStatus(initializationStatus));
     isInitializationCompleted = true;
+    new Handler(Looper.getMainLooper())
+        .post(() -> result.success(new FlutterInitializationStatus(initializationStatus)));
+  }
+
+  /** Completes the initialization call with an error at most once. */
+  void onInitializationError(@NonNull String code, @NonNull String message) {
+    if (isInitializationCompleted) {
+      return;
+    }
+    isInitializationCompleted = true;
+    new Handler(Looper.getMainLooper()).post(() -> result.error(code, message, null));
   }
 }

@@ -15,15 +15,17 @@
 package io.flutter.plugins.googlemobileads;
 
 import android.content.Context;
-import android.util.Log;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import com.google.android.gms.ads.nativead.NativeAdOptions;
 import com.google.android.libraries.ads.mobile.sdk.appopen.AppOpenAd;
+import com.google.android.libraries.ads.mobile.sdk.common.AdChoicesPlacement;
 import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback;
 import com.google.android.libraries.ads.mobile.sdk.common.AdRequest;
 import com.google.android.libraries.ads.mobile.sdk.common.VideoOptions;
 import com.google.android.libraries.ads.mobile.sdk.interstitial.InterstitialAd;
 import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAd.NativeAdType;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAd.NativeMediaAspectRatio;
 import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdLoader;
 import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdLoaderCallback;
 import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdRequest;
@@ -90,12 +92,37 @@ public class FlutterAdLoader {
     loadRewardedInterstitial(adRequest, loadCallback);
   }
 
-  /** Load a native ad. */
+  /** Load a native ad with full Decagon request targeting and options. */
+  public void loadNativeAd(
+      @NonNull String adUnitId,
+      @NonNull NativeAdLoaderCallback nativeAdLoaderCallback,
+      @Nullable FlutterNativeAdOptions flutterNativeAdOptions,
+      @NonNull FlutterAdRequest flutterRequest) {
+    NativeAdRequest.Builder builder =
+        new NativeAdRequest.Builder(adUnitId, List.of(NativeAdType.NATIVE));
+    flutterRequest.populateNativeAdRequestBuilder(builder, adUnitId);
+    applyNativeAdOptions(builder, flutterNativeAdOptions);
+    NativeAdLoader.load(builder.build(), nativeAdLoaderCallback);
+  }
+
+  /** Load an ad manager native ad with full Decagon request targeting and options. */
+  public void loadAdManagerNativeAd(
+      @NonNull String adUnitId,
+      @NonNull NativeAdLoaderCallback nativeAdLoaderCallback,
+      @Nullable FlutterNativeAdOptions flutterNativeAdOptions,
+      @NonNull FlutterAdManagerAdRequest flutterAdManagerRequest) {
+    loadNativeAd(adUnitId, nativeAdLoaderCallback, flutterNativeAdOptions, flutterAdManagerRequest);
+  }
+
+  /** Load a native ad (legacy signature kept for compatibility). */
   public void loadNativeAd(
       @NonNull String adUnitId,
       @NonNull NativeAdLoaderCallback nativeAdLoaderCallback,
       @NonNull NativeAdOptions nativeAdOptions,
       @NonNull String requestAgent) {
+    NativeAdRequest.Builder builder =
+        new NativeAdRequest.Builder(adUnitId, List.of(NativeAdType.NATIVE))
+            .setRequestAgent(requestAgent);
     VideoOptions videoOptions =
         nativeAdOptions.getVideoOptions() == null
             ? new VideoOptions.Builder().build()
@@ -106,20 +133,93 @@ public class FlutterAdLoader {
                     nativeAdOptions.getVideoOptions().getCustomControlsRequested())
                 .setStartMuted(nativeAdOptions.getVideoOptions().getStartMuted())
                 .build();
-    NativeAdLoader.load(
-        new NativeAdRequest.Builder(adUnitId, List.of(NativeAdType.NATIVE))
-            .setVideoOptions(videoOptions)
-            .setRequestAgent(requestAgent)
-            .build(),
-        nativeAdLoaderCallback);
+    builder.setVideoOptions(videoOptions);
+    applyAdChoicesPlacement(builder, nativeAdOptions.getAdChoicesPlacement());
+    applyMediaAspectRatio(builder, nativeAdOptions.getMediaAspectRatio());
+    if (nativeAdOptions.shouldReturnUrlsForImageAssets()) {
+      builder.disableImageDownloading();
+    }
+    NativeAdLoader.load(builder.build(), nativeAdLoaderCallback);
   }
 
-  /** Load an ad manager native ad. */
+  /** Load an ad manager native ad (legacy signature kept for compatibility). */
   public void loadAdManagerNativeAd(
       @NonNull String adUnitId,
       @NonNull NativeAdLoaderCallback nativeAdLoaderCallback,
       @NonNull NativeAdOptions nativeAdOptions,
       @NonNull String requestAgent) {
     loadNativeAd(adUnitId, nativeAdLoaderCallback, nativeAdOptions, requestAgent);
+  }
+
+  private static void applyNativeAdOptions(
+      @NonNull NativeAdRequest.Builder builder, @Nullable FlutterNativeAdOptions options) {
+    if (options == null) {
+      return;
+    }
+    if (options.videoOptions != null) {
+      VideoOptions.Builder voBuilder = new VideoOptions.Builder();
+      if (options.videoOptions.clickToExpandRequested != null) {
+        voBuilder.setClickToExpandRequested(options.videoOptions.clickToExpandRequested);
+      }
+      if (options.videoOptions.customControlsRequested != null) {
+        voBuilder.setCustomControlsRequested(options.videoOptions.customControlsRequested);
+      }
+      if (options.videoOptions.startMuted != null) {
+        voBuilder.setStartMuted(options.videoOptions.startMuted);
+      }
+      builder.setVideoOptions(voBuilder.build());
+    }
+    if (options.adChoicesPlacement != null) {
+      applyAdChoicesPlacement(builder, options.adChoicesPlacement);
+    }
+    if (options.mediaAspectRatio != null) {
+      applyMediaAspectRatio(builder, options.mediaAspectRatio);
+    }
+    if (Boolean.TRUE.equals(options.shouldReturnUrlsForImageAssets)) {
+      builder.disableImageDownloading();
+    }
+  }
+
+  private static void applyAdChoicesPlacement(
+      @NonNull NativeAdRequest.Builder builder, int placement) {
+    switch (placement) {
+      case NativeAdOptions.ADCHOICES_TOP_LEFT:
+        builder.setAdChoicesPlacement(AdChoicesPlacement.TOP_LEFT);
+        break;
+      case NativeAdOptions.ADCHOICES_TOP_RIGHT:
+        builder.setAdChoicesPlacement(AdChoicesPlacement.TOP_RIGHT);
+        break;
+      case NativeAdOptions.ADCHOICES_BOTTOM_RIGHT:
+        builder.setAdChoicesPlacement(AdChoicesPlacement.BOTTOM_RIGHT);
+        break;
+      case NativeAdOptions.ADCHOICES_BOTTOM_LEFT:
+        builder.setAdChoicesPlacement(AdChoicesPlacement.BOTTOM_LEFT);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private static void applyMediaAspectRatio(
+      @NonNull NativeAdRequest.Builder builder, int aspectRatio) {
+    switch (aspectRatio) {
+      case NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_UNKNOWN:
+        builder.setMediaAspectRatio(NativeMediaAspectRatio.UNKNOWN);
+        break;
+      case NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_ANY:
+        builder.setMediaAspectRatio(NativeMediaAspectRatio.ANY);
+        break;
+      case NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_LANDSCAPE:
+        builder.setMediaAspectRatio(NativeMediaAspectRatio.LANDSCAPE);
+        break;
+      case NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_PORTRAIT:
+        builder.setMediaAspectRatio(NativeMediaAspectRatio.PORTRAIT);
+        break;
+      case NativeAdOptions.NATIVE_MEDIA_ASPECT_RATIO_SQUARE:
+        builder.setMediaAspectRatio(NativeMediaAspectRatio.SQUARE);
+        break;
+      default:
+        break;
+    }
   }
 }

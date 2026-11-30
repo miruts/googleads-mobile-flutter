@@ -14,9 +14,9 @@
 
 #import "FLTAdPreloader.h"
 #import <GoogleMobileAds/GoogleMobileAds_Beta.h>
-#import "FLTAd_Internal.h"
-#import "FLTAdUtil.h"
 #import "FLTAdInstanceManager_Internal.h"
+#import "FLTAdUtil.h"
+#import "FLTAd_Internal.h"
 
 static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
   if (!config) {
@@ -28,12 +28,30 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
   };
 }
 
+static id FLTPreloaderInstanceForClassName(NSString *className) {
+  if ([className isEqualToString:@"InterstitialAd"]) {
+    return [GADInterstitialAdPreloader sharedInstance];
+  } else if ([className isEqualToString:@"RewardedAd"]) {
+    return [GADRewardedAdPreloader sharedInstance];
+  } else if ([className isEqualToString:@"RewardedInterstitialAd"]) {
+    Class cls = NSClassFromString(@"GADRewardedInterstitialAdPreloader");
+    if (cls && [cls respondsToSelector:@selector(sharedInstance)]) {
+      return [cls performSelector:@selector(sharedInstance)];
+    }
+    return nil;
+  } else if ([className isEqualToString:@"AppOpenAd"]) {
+    return [GADAppOpenAdPreloader sharedInstance];
+  }
+  return nil;
+}
+
 @interface FLTAdPreloader () <GADPreloadDelegate>
 @end
 
 @implementation FLTAdPreloader {
   FlutterMethodChannel *_channel;
   FLTAdInstanceManager *_manager;
+  NSMutableDictionary<NSString *, NSString *> *_preloadIdToClassName;
 }
 
 - (instancetype)initWithChannel:(FlutterMethodChannel *)channel
@@ -42,6 +60,7 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
   if (self) {
     _channel = channel;
     _manager = manager;
+    _preloadIdToClassName = [NSMutableDictionary dictionary];
   }
   return self;
 }
@@ -55,11 +74,15 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
     FLTAdRequest *request = call.arguments[@"request"];
 
     if (!className || className == (id)[NSNull null]) {
-      result([FlutterError errorWithCode:@"PreloadError" message:@"Missing className argument." details:nil]);
+      result([FlutterError errorWithCode:@"PreloadError"
+                                 message:@"Missing className argument."
+                                 details:nil]);
       return;
     }
 
-    GADRequest *gadRequest = [FLTAdUtil isNotNull:request] ? [request asGADRequest:adUnitId] : [GADRequest request];
+    GADRequest *gadRequest = [FLTAdUtil isNotNull:request]
+                                 ? [request asGADRequest:adUnitId]
+                                 : [GADRequest request];
     id allocatedConfig = [GADPreloadConfigurationV2 alloc];
     GADPreloadConfigurationV2 *config;
 
@@ -104,145 +127,188 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
       }
     }
 
-    if ([className isEqualToString:@"InterstitialAd"]) {
-      [[GADInterstitialAdPreloader sharedInstance] preloadForPreloadID:preloadId
-                                                 configuration:config
-                                                              delegate:self];
-    } else if ([className isEqualToString:@"RewardedAd"]) {
-      [[GADRewardedAdPreloader sharedInstance] preloadForPreloadID:preloadId
-                                                 configuration:config
-                                                              delegate:self];
-    } else if ([className isEqualToString:@"AppOpenAd"]) {
-      [[GADAppOpenAdPreloader sharedInstance] preloadForPreloadID:preloadId
-                                                 configuration:config
-                                                              delegate:self];
-    } else {
-      result([FlutterError errorWithCode:@"PreloadError" message:[NSString stringWithFormat:@"Unsupported className: %@", className] details:nil]);
+    id preloader = FLTPreloaderInstanceForClassName(className);
+    if (!preloader) {
+      result([FlutterError
+          errorWithCode:@"PreloadError"
+                message:[NSString stringWithFormat:@"Unsupported className: %@",
+                                                   className]
+                details:nil]);
       return;
     }
+    if (preloadId) {
+      _preloadIdToClassName[preloadId] = className;
+    }
+    [preloader preloadForPreloadID:preloadId
+                     configuration:config
+                          delegate:self];
     result(nil);
   } else if ([call.method isEqualToString:@"MobileAds#destroyPreloader"]) {
     NSString *preloadId = call.arguments[@"preloadId"];
     NSString *className = call.arguments[@"className"];
 
     if (!className || className == (id)[NSNull null]) {
-      result([FlutterError errorWithCode:@"PreloadError" message:@"Missing className argument." details:nil]);
+      result([FlutterError errorWithCode:@"PreloadError"
+                                 message:@"Missing className argument."
+                                 details:nil]);
       return;
     }
 
-    if ([className isEqualToString:@"InterstitialAd"]) {
-      [[GADInterstitialAdPreloader sharedInstance] stopPreloadingAndRemoveAdsForPreloadID:preloadId];
-    } else if ([className isEqualToString:@"RewardedAd"]) {
-      [[GADRewardedAdPreloader sharedInstance] stopPreloadingAndRemoveAdsForPreloadID:preloadId];
-    } else if ([className isEqualToString:@"AppOpenAd"]) {
-      [[GADAppOpenAdPreloader sharedInstance] stopPreloadingAndRemoveAdsForPreloadID:preloadId];
-    } else {
-      result([FlutterError errorWithCode:@"PreloadError" message:[NSString stringWithFormat:@"Unsupported className: %@", className] details:nil]);
+    id preloader = FLTPreloaderInstanceForClassName(className);
+    if (!preloader) {
+      result([FlutterError
+          errorWithCode:@"PreloadError"
+                message:[NSString stringWithFormat:@"Unsupported className: %@",
+                                                   className]
+                details:nil]);
       return;
+    }
+    [preloader stopPreloadingAndRemoveAdsForPreloadID:preloadId];
+    if (preloadId) {
+      [_preloadIdToClassName removeObjectForKey:preloadId];
     }
     result(nil);
   } else if ([call.method isEqualToString:@"MobileAds#destroyAllPreloaders"]) {
     NSString *className = call.arguments[@"className"];
 
     if (!className || className == (id)[NSNull null]) {
-      result([FlutterError errorWithCode:@"PreloadError" message:@"Missing className argument." details:nil]);
+      result([FlutterError errorWithCode:@"PreloadError"
+                                 message:@"Missing className argument."
+                                 details:nil]);
       return;
     }
 
-    if ([className isEqualToString:@"InterstitialAd"]) {
-      [[GADInterstitialAdPreloader sharedInstance] stopPreloadingAndRemoveAllAds];
-    } else if ([className isEqualToString:@"RewardedAd"]) {
-      [[GADRewardedAdPreloader sharedInstance] stopPreloadingAndRemoveAllAds];
-    } else if ([className isEqualToString:@"AppOpenAd"]) {
-      [[GADAppOpenAdPreloader sharedInstance] stopPreloadingAndRemoveAllAds];
-    } else {
-      result([FlutterError errorWithCode:@"PreloadError" message:[NSString stringWithFormat:@"Unsupported className: %@", className] details:nil]);
+    id preloader = FLTPreloaderInstanceForClassName(className);
+    if (!preloader) {
+      result([FlutterError
+          errorWithCode:@"PreloadError"
+                message:[NSString stringWithFormat:@"Unsupported className: %@",
+                                                   className]
+                details:nil]);
       return;
     }
+    [preloader stopPreloadingAndRemoveAllAds];
+    NSArray<NSString *> *keysToRemove =
+        [_preloadIdToClassName allKeysForObject:className];
+    [_preloadIdToClassName removeObjectsForKeys:keysToRemove];
     result(nil);
   } else if ([call.method isEqualToString:@"MobileAds#isPreloadedAdAvailable"]) {
     NSString *preloadId = call.arguments[@"preloadId"];
     NSString *className = call.arguments[@"className"];
 
     if (!className || className == (id)[NSNull null]) {
-      result([FlutterError errorWithCode:@"PreloadError" message:@"Missing className argument." details:nil]);
+      result([FlutterError errorWithCode:@"PreloadError"
+                                 message:@"Missing className argument."
+                                 details:nil]);
       return;
     }
 
-    BOOL available = NO;
-    if ([className isEqualToString:@"InterstitialAd"]) {
-      available = [[GADInterstitialAdPreloader sharedInstance] isAdAvailableWithPreloadID:preloadId];
-    } else if ([className isEqualToString:@"RewardedAd"]) {
-      available = [[GADRewardedAdPreloader sharedInstance] isAdAvailableWithPreloadID:preloadId];
-    } else if ([className isEqualToString:@"AppOpenAd"]) {
-      available = [[GADAppOpenAdPreloader sharedInstance] isAdAvailableWithPreloadID:preloadId];
-    } else {
-      result([FlutterError errorWithCode:@"PreloadError" message:[NSString stringWithFormat:@"Unsupported className: %@", className] details:nil]);
+    id preloader = FLTPreloaderInstanceForClassName(className);
+    if (!preloader) {
+      result([FlutterError
+          errorWithCode:@"PreloadError"
+                message:[NSString stringWithFormat:@"Unsupported className: %@",
+                                                   className]
+                details:nil]);
       return;
     }
+    BOOL available = [preloader isAdAvailableWithPreloadID:preloadId];
     result(@(available));
   } else if ([call.method isEqualToString:@"MobileAds#getNumAdsAvailable"]) {
     NSString *preloadId = call.arguments[@"preloadId"];
     NSString *className = call.arguments[@"className"];
 
-    if (!className || className == (id)[NSNull null] || !preloadId || preloadId == (id)[NSNull null]) {
-      result([FlutterError errorWithCode:@"PreloadError" message:@"Missing required argument." details:nil]);
+    if (!className || className == (id)[NSNull null] || !preloadId ||
+        preloadId == (id)[NSNull null]) {
+      result([FlutterError errorWithCode:@"PreloadError"
+                                 message:@"Missing required argument."
+                                 details:nil]);
       return;
     }
 
-    NSInteger count = 0;
-    if ([className isEqualToString:@"InterstitialAd"]) {
-      count = [[GADInterstitialAdPreloader sharedInstance] numberOfAdsAvailableWithPreloadID:preloadId];
-    } else if ([className isEqualToString:@"RewardedAd"]) {
-      count = [[GADRewardedAdPreloader sharedInstance] numberOfAdsAvailableWithPreloadID:preloadId];
-    } else if ([className isEqualToString:@"AppOpenAd"]) {
-      count = [[GADAppOpenAdPreloader sharedInstance] numberOfAdsAvailableWithPreloadID:preloadId];
-    } else {
-      result([FlutterError errorWithCode:@"PreloadError" message:[NSString stringWithFormat:@"Unsupported className: %@", className] details:nil]);
+    id preloader = FLTPreloaderInstanceForClassName(className);
+    if (!preloader) {
+      result([FlutterError
+          errorWithCode:@"PreloadError"
+                message:[NSString stringWithFormat:@"Unsupported className: %@",
+                                                   className]
+                details:nil]);
       return;
     }
+    NSInteger count = [preloader numberOfAdsAvailableWithPreloadID:preloadId];
     result(@(count));
+  } else if ([call.method isEqualToString:@"MobileAds#peekAdResponseInfo"]) {
+    NSString *preloadId = call.arguments[@"preloadId"];
+    NSString *className = call.arguments[@"className"];
+
+    if (!className || className == (id)[NSNull null] || !preloadId ||
+        preloadId == (id)[NSNull null]) {
+      result([FlutterError errorWithCode:@"PreloadError"
+                                 message:@"Missing required argument."
+                                 details:nil]);
+      return;
+    }
+
+    id preloader = FLTPreloaderInstanceForClassName(className);
+    if (!preloader) {
+      result([FlutterError
+          errorWithCode:@"PreloadError"
+                message:[NSString stringWithFormat:@"Unsupported className: %@",
+                                                   className]
+                details:nil]);
+      return;
+    }
+    GADResponseInfo *info = nil;
+    if ([preloader respondsToSelector:@selector(responseInfoWithPreloadID:)]) {
+      info = [preloader performSelector:@selector(responseInfoWithPreloadID:)
+                             withObject:preloadId];
+    }
+    result(info ? [[FLTGADResponseInfo alloc] initWithResponseInfo:info] : nil);
   } else if ([call.method isEqualToString:@"MobileAds#getPreloadConfiguration"]) {
     NSString *preloadId = call.arguments[@"preloadId"];
     NSString *className = call.arguments[@"className"];
 
-    if (!className || className == (id)[NSNull null] || !preloadId || preloadId == (id)[NSNull null]) {
-      result([FlutterError errorWithCode:@"PreloadError" message:@"Missing required argument." details:nil]);
+    if (!className || className == (id)[NSNull null] || !preloadId ||
+        preloadId == (id)[NSNull null]) {
+      result([FlutterError errorWithCode:@"PreloadError"
+                                 message:@"Missing required argument."
+                                 details:nil]);
       return;
     }
 
-    GADPreloadConfigurationV2 *config = nil;
-    if ([className isEqualToString:@"InterstitialAd"]) {
-      config = [[GADInterstitialAdPreloader sharedInstance] configurationWithPreloadID:preloadId];
-    } else if ([className isEqualToString:@"RewardedAd"]) {
-      config = [[GADRewardedAdPreloader sharedInstance] configurationWithPreloadID:preloadId];
-    } else if ([className isEqualToString:@"AppOpenAd"]) {
-      config = [[GADAppOpenAdPreloader sharedInstance] configurationWithPreloadID:preloadId];
-    } else {
-      result([FlutterError errorWithCode:@"PreloadError" message:[NSString stringWithFormat:@"Unsupported className: %@", className] details:nil]);
+    id preloader = FLTPreloaderInstanceForClassName(className);
+    if (!preloader) {
+      result([FlutterError
+          errorWithCode:@"PreloadError"
+                message:[NSString stringWithFormat:@"Unsupported className: %@",
+                                                   className]
+                details:nil]);
       return;
     }
+    GADPreloadConfigurationV2 *config =
+        [preloader configurationWithPreloadID:preloadId];
     result(serializeConfig(config));
   } else if ([call.method isEqualToString:@"MobileAds#getPreloadConfigurations"]) {
     NSString *className = call.arguments[@"className"];
 
     if (!className || className == (id)[NSNull null]) {
-      result([FlutterError errorWithCode:@"PreloadError" message:@"Missing required argument." details:nil]);
+      result([FlutterError errorWithCode:@"PreloadError"
+                                 message:@"Missing required argument."
+                                 details:nil]);
       return;
     }
 
-    NSDictionary<NSString *, GADPreloadConfigurationV2 *> *configs = nil;
-    if ([className isEqualToString:@"InterstitialAd"]) {
-      configs = [[GADInterstitialAdPreloader sharedInstance] configurations];
-    } else if ([className isEqualToString:@"RewardedAd"]) {
-      configs = [[GADRewardedAdPreloader sharedInstance] configurations];
-    } else if ([className isEqualToString:@"AppOpenAd"]) {
-      configs = [[GADAppOpenAdPreloader sharedInstance] configurations];
-    } else {
-      result([FlutterError errorWithCode:@"PreloadError" message:[NSString stringWithFormat:@"Unsupported className: %@", className] details:nil]);
+    id preloader = FLTPreloaderInstanceForClassName(className);
+    if (!preloader) {
+      result([FlutterError
+          errorWithCode:@"PreloadError"
+                message:[NSString stringWithFormat:@"Unsupported className: %@",
+                                                   className]
+                details:nil]);
       return;
     }
-
+    NSDictionary<NSString *, GADPreloadConfigurationV2 *> *configs =
+        [preloader configurations];
     NSMutableDictionary *response = [NSMutableDictionary dictionary];
     if (configs) {
       for (NSString *key in configs) {
@@ -256,7 +322,9 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
     NSNumber *adId = call.arguments[@"adId"];
 
     if (!preloadId || !className || !adId || adId == (id)[NSNull null]) {
-      result([FlutterError errorWithCode:@"PreloadError" message:@"Missing arguments." details:nil]);
+      result([FlutterError errorWithCode:@"PreloadError"
+                                 message:@"Missing arguments."
+                                 details:nil]);
       return;
     }
 
@@ -264,6 +332,7 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
     id<FLTAd> adWrapper = nil;
     NSString *adUnitId = nil;
     GADResponseInfo *adResponseInfo = nil;
+    FLTRewardItem *rewardItem = nil;
 
     if ([className isEqualToString:@"InterstitialAd"]) {
       GADInterstitialAd *ad =
@@ -272,48 +341,102 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
         adUnitId = ad.adUnitID ?: @"";
         adResponseInfo = ad.responseInfo;
         FLTInterstitialAd *wrapper =
-            [[FLTInterstitialAd alloc] initWithAdUnitId:adUnitId request:request adId:adId];
+            [[FLTInterstitialAd alloc] initWithAdUnitId:adUnitId
+                                                request:request
+                                                   adId:adId];
         [_manager storeAd:wrapper];
         [wrapper onAdLoaded:ad];
         adWrapper = wrapper;
       }
     } else if ([className isEqualToString:@"RewardedAd"]) {
-      GADRewardedAd *ad = [[GADRewardedAdPreloader sharedInstance] adWithPreloadID:preloadId];
+      GADRewardedAd *ad =
+          [[GADRewardedAdPreloader sharedInstance] adWithPreloadID:preloadId];
       if (ad) {
         adUnitId = ad.adUnitID ?: @"";
         adResponseInfo = ad.responseInfo;
+        if (ad.adReward) {
+          rewardItem = [[FLTRewardItem alloc] initWithAmount:ad.adReward.amount
+                                                        type:ad.adReward.type];
+        }
         FLTRewardedAd *wrapper =
-            [[FLTRewardedAd alloc] initWithAdUnitId:adUnitId request:request adId:adId];
+            [[FLTRewardedAd alloc] initWithAdUnitId:adUnitId
+                                            request:request
+                                               adId:adId];
+        [_manager storeAd:wrapper];
+        [wrapper onAdLoaded:ad];
+        adWrapper = wrapper;
+      }
+    } else if ([className isEqualToString:@"RewardedInterstitialAd"]) {
+      id preloader = FLTPreloaderInstanceForClassName(className);
+      GADRewardedInterstitialAd *ad =
+          [preloader respondsToSelector:@selector(adWithPreloadID:)]
+              ? [preloader performSelector:@selector(adWithPreloadID:)
+                                withObject:preloadId]
+              : nil;
+      if (ad) {
+        adUnitId = ad.adUnitID ?: @"";
+        adResponseInfo = ad.responseInfo;
+        if (ad.adReward) {
+          rewardItem = [[FLTRewardItem alloc] initWithAmount:ad.adReward.amount
+                                                        type:ad.adReward.type];
+        }
+        FLTRewardedInterstitialAd *wrapper =
+            [[FLTRewardedInterstitialAd alloc] initWithAdUnitId:adUnitId
+                                                        request:request
+                                                           adId:adId];
         [_manager storeAd:wrapper];
         [wrapper onAdLoaded:ad];
         adWrapper = wrapper;
       }
     } else if ([className isEqualToString:@"AppOpenAd"]) {
-      GADAppOpenAd *ad = [[GADAppOpenAdPreloader sharedInstance] adWithPreloadID:preloadId];
+      GADAppOpenAd *ad =
+          [[GADAppOpenAdPreloader sharedInstance] adWithPreloadID:preloadId];
       if (ad) {
         adUnitId = ad.adUnitID ?: @"";
         adResponseInfo = ad.responseInfo;
         FLTAppOpenAd *wrapper =
-            [[FLTAppOpenAd alloc] initWithAdUnitId:adUnitId request:request adId:adId];
+            [[FLTAppOpenAd alloc] initWithAdUnitId:adUnitId
+                                           request:request
+                                              adId:adId];
         [_manager storeAd:wrapper];
         [wrapper onAdLoaded:ad];
         adWrapper = wrapper;
       }
     }
 
-    NSDictionary *response = nil;
+    NSMutableDictionary *response = nil;
     if (adWrapper) {
-      response = @{
+      response = [@{
         @"adUnitId" : adUnitId,
         @"responseInfo" : adResponseInfo
             ? [[FLTGADResponseInfo alloc] initWithResponseInfo:adResponseInfo]
             : [NSNull null]
-      };
+      } mutableCopy];
+      if (rewardItem) {
+        response[@"rewardItem"] = rewardItem;
+      }
     }
     result(response);
   } else {
     result(FlutterMethodNotImplemented);
   }
+}
+
+- (NSDictionary *)preloadArgumentsForPreloadId:(NSString *)preloadId
+                                     eventName:(NSString *)eventName
+                                         extra:(NSDictionary *)extra {
+  NSMutableDictionary *args = [@{
+    @"preloadId" : preloadId ?: @"",
+    @"eventName" : eventName,
+  } mutableCopy];
+  NSString *className = _preloadIdToClassName[preloadId];
+  if (className) {
+    args[@"className"] = className;
+  }
+  if (extra) {
+    [args addEntriesFromDictionary:extra];
+  }
+  return args;
 }
 
 - (void)preloader:(id)preloader didPreloadAd:(id)ad {
@@ -323,7 +446,6 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
   } else if ([preloader respondsToSelector:@selector(preloadId)]) {
     preloadId = [preloader performSelector:@selector(preloadId)];
   }
-
   if (!preloadId) {
     return;
   }
@@ -333,13 +455,15 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
     adResponseInfo = [ad performSelector:@selector(responseInfo)];
   }
 
-  FLTGADResponseInfo *responseInfo = [[FLTGADResponseInfo alloc] initWithResponseInfo:adResponseInfo];
+  FLTGADResponseInfo *responseInfo =
+      [[FLTGADResponseInfo alloc] initWithResponseInfo:adResponseInfo];
   [_channel invokeMethod:@"onPreloadEvent"
-               arguments:@{
-                 @"preloadId" : preloadId,
-                 @"eventName" : @"onAdPreloaded",
-                 @"responseInfo" : responseInfo
-               }];
+               arguments:[self preloadArgumentsForPreloadId:preloadId
+                                                  eventName:@"onAdPreloaded"
+                                                      extra:@{
+                                                        @"responseInfo" :
+                                                            responseInfo
+                                                      }]];
 }
 
 - (void)preloader:(id)preloader didFailToPreloadAdWithError:(NSError *)error {
@@ -349,18 +473,17 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
   } else if ([preloader respondsToSelector:@selector(preloadId)]) {
     preloadId = [preloader performSelector:@selector(preloadId)];
   }
-
   if (!preloadId) {
     return;
   }
 
   FLTLoadAdError *loadAdError = [[FLTLoadAdError alloc] initWithError:error];
   [_channel invokeMethod:@"onPreloadEvent"
-               arguments:@{
-                 @"preloadId" : preloadId,
-                 @"eventName" : @"onAdFailedToPreload",
-                 @"error" : loadAdError
-               }];
+               arguments:[self preloadArgumentsForPreloadId:preloadId
+                                                  eventName:@"onAdFailedToPreload"
+                                                      extra:@{
+                                                        @"error" : loadAdError
+                                                      }]];
 }
 
 - (void)preloaderDidExhaustPreloadedAds:(id)preloader {
@@ -370,16 +493,14 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
   } else if ([preloader respondsToSelector:@selector(preloadId)]) {
     preloadId = [preloader performSelector:@selector(preloadId)];
   }
-
   if (!preloadId) {
     return;
   }
 
   [_channel invokeMethod:@"onPreloadEvent"
-               arguments:@{
-                 @"preloadId" : preloadId,
-                 @"eventName" : @"onAdsExhausted"
-               }];
+               arguments:[self preloadArgumentsForPreloadId:preloadId
+                                                  eventName:@"onAdsExhausted"
+                                                      extra:nil]];
 }
 
 - (void)adAvailableForPreloadID:(NSString *)preloadID
@@ -387,33 +508,35 @@ static NSDictionary *serializeConfig(GADPreloadConfigurationV2 *config) {
   FLTGADResponseInfo *fltResponseInfo =
       [[FLTGADResponseInfo alloc] initWithResponseInfo:responseInfo];
   [_channel invokeMethod:@"onPreloadEvent"
-               arguments:@{
-                 @"preloadId" : preloadID != nil ? preloadID : @"",
-                 @"eventName" : @"onAdPreloaded",
-                 @"responseInfo" : fltResponseInfo
-               }];
+               arguments:[self preloadArgumentsForPreloadId:preloadID
+                                                  eventName:@"onAdPreloaded"
+                                                      extra:@{
+                                                        @"responseInfo" :
+                                                            fltResponseInfo
+                                                      }]];
 }
 
-- (void)failedToPreloadForPreloadID:(NSString *)preloadID error:(NSError *)error {
+- (void)failedToPreloadForPreloadID:(NSString *)preloadID
+                              error:(NSError *)error {
   FLTLoadAdError *loadAdError = [[FLTLoadAdError alloc] initWithError:error];
   [_channel invokeMethod:@"onPreloadEvent"
-               arguments:@{
-                 @"preloadId" : preloadID != nil ? preloadID : @"",
-                 @"eventName" : @"onAdFailedToPreload",
-                 @"error" : loadAdError
-               }];
+               arguments:[self preloadArgumentsForPreloadId:preloadID
+                                                  eventName:@"onAdFailedToPreload"
+                                                      extra:@{
+                                                        @"error" : loadAdError
+                                                      }]];
 }
 
-- (void)adFailedToPreloadForPreloadID:(NSString *)preloadID error:(NSError *)error {
+- (void)adFailedToPreloadForPreloadID:(NSString *)preloadID
+                                error:(NSError *)error {
   [self failedToPreloadForPreloadID:preloadID error:error];
 }
 
 - (void)adsExhaustedForPreloadID:(NSString *)preloadID {
   [_channel invokeMethod:@"onPreloadEvent"
-               arguments:@{
-                 @"preloadId" : preloadID != nil ? preloadID : @"",
-                 @"eventName" : @"onAdsExhausted"
-               }];
+               arguments:[self preloadArgumentsForPreloadId:preloadID
+                                                  eventName:@"onAdsExhausted"
+                                                      extra:nil]];
 }
 
 - (void)preloaderDidExhaustAdsForPreloadID:(NSString *)preloadID {

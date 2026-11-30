@@ -39,6 +39,8 @@ GeneratedPluginRegistrant.swift
 generated_plugin_registrant.dart
 
 build/
+!packages/google_mobile_ads/extension/devtools/build/
+!packages/google_mobile_ads/extension/devtools/build/**
 .flutter-plugins
 .flutter-plugins-dependencies
 

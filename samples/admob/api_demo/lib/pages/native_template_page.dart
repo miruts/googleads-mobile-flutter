@@ -1,229 +1,93 @@
-import 'dart:io';
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
-// TODO: Replace with `package:material_ui/material_ui.dart` once the minimum
-// supported Flutter version is 3.44+.
-// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-import '../common/app_bar_item.dart';
-import '../common/consent_manager.dart';
-
-/// An example page that loads a native ad using Native Templates.
+/// Showcases all 6 new responsive cross-platform native templates with auto Light/Dark theming.
 class NativeTemplatePage extends StatefulWidget {
-  const NativeTemplatePage({super.key});
+  const NativeTemplatePage({
+    super.key,
+    required this.isDarkMode,
+    required this.onToggleTheme,
+  });
+
+  final bool isDarkMode;
+  final VoidCallback onToggleTheme;
 
   @override
   State<NativeTemplatePage> createState() => _NativeTemplatePageState();
 }
 
 class _NativeTemplatePageState extends State<NativeTemplatePage> {
-  final _consentManager = ConsentManager.instance;
-  var _isPrivacyOptionsRequired = false;
-  NativeAd? _nativeAd;
-  bool _nativeAdIsLoaded = false;
+  static const List<TemplateType> _responsiveTemplates = <TemplateType>[
+    TemplateType.compactRow,
+    TemplateType.cardMediaTop,
+    TemplateType.cardMediaBottom,
+    TemplateType.horizontalSplit,
+    TemplateType.videoSpotlight,
+    TemplateType.bannerStrip,
+  ];
 
-  final double _adAspectRatioMedium = (370 / 355);
-
-  final String _adUnitId = Platform.isAndroid
-      ? 'ca-app-pub-3940256099942544/2247696110'
-      : 'ca-app-pub-3940256099942544/3986624511';
-
-  @override
-  void initState() {
-    super.initState();
-    _getIsPrivacyOptionsRequired();
-    _loadAd();
-  }
+  TemplateType _selected = TemplateType.cardMediaTop;
+  bool _showOverlay = true;
 
   @override
   Widget build(BuildContext context) {
-    final adHeight = MediaQuery.of(context).size.width * _adAspectRatioMedium;
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Native Template Ad'),
-        actions: _appBarActions(),
-      ),
-      body: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-          child: Column(
-            children: [
-              const Text(
-                'Native Template Ad',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Rendered directly in Flutter using the NativeTemplateStyle API without platform-specific UI code.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey, fontSize: 13),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade300),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    SizedBox(
-                      height: adHeight,
-                      width: MediaQuery.of(context).size.width,
-                      child: !_nativeAdIsLoaded
-                          ? const Center(child: CircularProgressIndicator())
-                          : null,
-                    ),
-                    if (_nativeAdIsLoaded && _nativeAd != null)
-                      SizedBox(
-                        height: adHeight,
-                        width: MediaQuery.of(context).size.width,
-                        child: AdWidget(ad: _nativeAd!),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: _loadAd,
-                child: const Text('Refresh Ad'),
-              ),
-              const SizedBox(height: 12),
-              FutureBuilder<String>(
-                future: MobileAds.instance.getVersionString(),
-                builder: (context, snapshot) {
-                  var versionString = snapshot.data ?? '';
-                  return Text(
-                    'GMA SDK: $versionString',
-                    style: const TextStyle(color: Colors.grey, fontSize: 12),
-                  );
-                },
-              ),
-            ],
+        title: const Text('Native Templates (6)'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'Toggle Light/Dark Theme',
+            onPressed: widget.onToggleTheme,
+            icon: Icon(widget.isDarkMode ? Icons.light_mode : Icons.dark_mode),
           ),
-        ),
+          IconButton(
+            tooltip: 'Toggle Debug Overlay',
+            onPressed: () => setState(() => _showOverlay = !_showOverlay),
+            icon: Icon(
+              _showOverlay ? Icons.bug_report : Icons.bug_report_outlined,
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _responsiveTemplates
+                .map(
+                  (TemplateType t) => ChoiceChip(
+                    label: Text(t.name),
+                    selected: _selected == t,
+                    onSelected: (_) => setState(() => _selected = t),
+                  ),
+                )
+                .toList(),
+          ),
+          const SizedBox(height: 16),
+          NativeTemplateAdWidget(
+            adUnitId: AdUnitId.testNative,
+            template: _selected,
+            borderRadius: BorderRadius.circular(16),
+            showDebugOverlay: _showOverlay,
+          ),
+        ],
       ),
     );
-  }
-
-  List<Widget> _appBarActions() {
-    var array = [AppBarItem(AppBarItem.adInpsectorText, 0)];
-
-    if (_isPrivacyOptionsRequired) {
-      array.add(AppBarItem(AppBarItem.privacySettingsText, 1));
-    }
-
-    return <Widget>[
-      PopupMenuButton<AppBarItem>(
-        itemBuilder: (context) => array
-            .map(
-              (item) => PopupMenuItem<AppBarItem>(
-                value: item,
-                child: Text(item.label),
-              ),
-            )
-            .toList(),
-        onSelected: (item) {
-          switch (item.value) {
-            case 0:
-              MobileAds.instance.openAdInspector((error) {});
-            case 1:
-              _consentManager.showPrivacyOptionsForm((formError) {
-                if (formError != null) {
-                  debugPrint('${formError.errorCode}: ${formError.message}');
-                }
-              });
-          }
-        },
-      ),
-    ];
-  }
-
-  /// Loads a native template ad.
-  void _loadAd() async {
-    var canRequestAds = await _consentManager.canRequestAds();
-    if (!canRequestAds) {
-      return;
-    }
-
-    setState(() {
-      _nativeAdIsLoaded = false;
-    });
-    _nativeAd?.dispose();
-    _nativeAd = null;
-
-    _nativeAd = NativeAd(
-      adUnitId: _adUnitId,
-      listener: NativeAdListener(
-        onAdLoaded: (ad) {
-          debugPrint('NativeTemplateAd loaded.');
-          if (mounted) {
-            setState(() {
-              _nativeAdIsLoaded = true;
-            });
-          }
-        },
-        onAdFailedToLoad: (ad, error) {
-          debugPrint('NativeTemplateAd failedToLoad: $error');
-          ad.dispose();
-          if (mounted) {
-            setState(() {
-              _nativeAdIsLoaded = false;
-            });
-          }
-        },
-        onAdClicked: (ad) => debugPrint('NativeTemplateAd clicked.'),
-        onAdImpression: (ad) =>
-            debugPrint('NativeTemplateAd recorded impression.'),
-        onAdClosed: (ad) => debugPrint('NativeTemplateAd closed.'),
-        onAdOpened: (ad) => debugPrint('NativeTemplateAd opened.'),
-        onAdWillDismissScreen: (ad) =>
-            debugPrint('NativeTemplateAd will dismiss.'),
-        onPaidEvent: (ad, valueMicros, precision, currencyCode) {},
-      ),
-      request: const AdRequest(),
-      nativeTemplateStyle: NativeTemplateStyle(
-        templateType: TemplateType.medium,
-        mainBackgroundColor: const Color(0xfffffbed),
-        callToActionTextStyle: NativeTemplateTextStyle(
-          textColor: Colors.white,
-          style: NativeTemplateFontStyle.monospace,
-          size: 16.0,
-        ),
-        primaryTextStyle: NativeTemplateTextStyle(
-          textColor: Colors.black,
-          style: NativeTemplateFontStyle.bold,
-          size: 16.0,
-        ),
-        secondaryTextStyle: NativeTemplateTextStyle(
-          textColor: Colors.black,
-          style: NativeTemplateFontStyle.italic,
-          size: 16.0,
-        ),
-        tertiaryTextStyle: NativeTemplateTextStyle(
-          textColor: Colors.black,
-          style: NativeTemplateFontStyle.normal,
-          size: 16.0,
-        ),
-      ),
-    )..load();
-  }
-
-  void _getIsPrivacyOptionsRequired() async {
-    if (await _consentManager.isPrivacyOptionsRequired()) {
-      if (mounted) {
-        setState(() {
-          _isPrivacyOptionsRequired = true;
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _nativeAd?.dispose();
-    super.dispose();
   }
 }

@@ -16,6 +16,7 @@ package io.flutter.plugins.googlemobileads;
 
 import android.content.Context;
 import android.util.Log;
+import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.google.android.ads.nativetemplates.TemplateView;
@@ -216,20 +217,35 @@ class FlutterNativeAd extends FlutterAd {
   @Override
   void load() {
     final NativeAdLoaderCallback loadedListener = new FlutterNativeAdLoadedListener(this);
-    // Note we delegate loading the ad to FlutterAdLoader mainly for testing purposes.
-    // As of 20.0.0 of GMA, mockito is unable to mock AdLoader.
-    final NativeAdOptions options =
-        this.nativeAdOptions == null
-            ? new NativeAdOptions.Builder().build()
-            : nativeAdOptions.asNativeAdOptions();
     if (request != null) {
-      flutterAdLoader.loadNativeAd(adUnitId, loadedListener, options, request.getRequestAgent());
+      flutterAdLoader.loadNativeAd(adUnitId, loadedListener, nativeAdOptions, request);
     } else if (adManagerRequest != null) {
       flutterAdLoader.loadAdManagerNativeAd(
-          adUnitId, loadedListener, options, adManagerRequest.getRequestAgent());
+          adUnitId, loadedListener, nativeAdOptions, adManagerRequest);
     } else {
       Log.e(TAG, "A null or invalid ad request was provided.");
     }
+  }
+
+  /** Measures the intrinsic height in logical dp for the given logical width in dp. */
+  @Nullable
+  Double getIntrinsicHeight(double widthDp) {
+    float density = context.getResources().getDisplayMetrics().density;
+    if (density <= 0f) {
+      density = 1f;
+    }
+    int widthPx = Math.max(1, Math.round((float) widthDp * density));
+    if (templateView != null) {
+      int heightPx = templateView.measureIntrinsicHeight(widthPx);
+      return heightPx / (double) density;
+    }
+    if (nativeAdView != null) {
+      int widthSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY);
+      int heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+      nativeAdView.measure(widthSpec, heightSpec);
+      return nativeAdView.getMeasuredHeight() / (double) density;
+    }
+    return null;
   }
 
   @Override

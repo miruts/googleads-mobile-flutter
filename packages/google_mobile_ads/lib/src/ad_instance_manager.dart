@@ -37,6 +37,9 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import 'ad_containers.dart';
+import 'diagnostics/ad_diagnostics.dart';
+import 'diagnostics/ad_exceptions.dart';
+import 'diagnostics/ad_format.dart';
 import 'nativetemplates/native_template_font_style.dart';
 import 'nativetemplates/native_template_style.dart';
 import 'nativetemplates/native_template_text_style.dart';
@@ -80,15 +83,66 @@ class AdInstanceManager {
 
   int _nextAdId = 0;
   final _BiMap<int, Ad> _loadedAds = _BiMap<int, Ad>();
-  final Map<String, PreloadCallback> _preloadCallbacks =
-      <String, PreloadCallback>{};
+  final Map<int, DateTime> _adCreatedAt = <int, DateTime>{};
+  final Map<int, DateTime> _adLoadStartedAt = <int, DateTime>{};
+  final Map<(String, String), PreloadCallback> _preloadCallbacks =
+      <(String, String), PreloadCallback>{};
 
-  void registerPreloadCallback(String preloadId, PreloadCallback callback) {
-    _preloadCallbacks[preloadId] = callback;
+  static AdFormat _formatForAd(Ad ad) {
+    if (ad is FluidAdManagerBannerAd) return AdFormat.fluidBanner;
+    if (ad is BannerAd) {
+      return ad.size is InlineAdaptiveSize
+          ? AdFormat.inlineBanner
+          : AdFormat.banner;
+    }
+    if (ad is AdManagerBannerAd) return AdFormat.banner;
+    if (ad is InterstitialAd || ad is AdManagerInterstitialAd) {
+      return AdFormat.interstitial;
+    }
+    if (ad is RewardedAd) return AdFormat.rewarded;
+    if (ad is RewardedInterstitialAd) return AdFormat.rewardedInterstitial;
+    if (ad is AppOpenAd) return AdFormat.appOpen;
+    if (ad is NativeAd) return AdFormat.native;
+    return AdFormat.banner;
   }
 
-  void unregisterPreloadCallback(String preloadId) {
-    _preloadCallbacks.remove(preloadId);
+  static AdFormat _formatForClassName(String? className) {
+    switch (className) {
+      case 'InterstitialAd':
+        return AdFormat.interstitial;
+      case 'RewardedAd':
+        return AdFormat.rewarded;
+      case 'RewardedInterstitialAd':
+        return AdFormat.rewardedInterstitial;
+      case 'AppOpenAd':
+        return AdFormat.appOpen;
+      default:
+        return AdFormat.interstitial;
+    }
+  }
+
+  void registerPreloadCallback(
+    String preloadId,
+    PreloadCallback callback, {
+    String className = '*',
+  }) {
+    _preloadCallbacks[(className, preloadId)] = callback;
+  }
+
+  void unregisterPreloadCallback(String preloadId, {String? className}) {
+    if (className != null) {
+      _preloadCallbacks.remove((className, preloadId));
+    } else {
+      _preloadCallbacks.removeWhere(
+        ((String, String) key, _) => key.$2 == preloadId,
+      );
+    }
+  }
+
+  void clearPreloadCallbacksForFormat(String className) {
+    _preloadCallbacks.removeWhere(
+      ((String, String) key, _) => key.$1 == className,
+    );
   }
 
   void clearAllPreloadCallbacks() {
@@ -100,30 +154,89 @@ class AdInstanceManager {
     String eventName,
     Map<dynamic, dynamic> arguments,
   ) {
-    final PreloadCallback? callback = _preloadCallbacks[preloadId];
-    if (callback == null) {
-      return;
+    final String? className = arguments['className'] as String?;
+    PreloadCallback? callback;
+    String resolvedClassName = className ?? '*';
+    if (className != null) {
+      callback = _preloadCallbacks[(className, preloadId)];
     }
+    if (callback == null) {
+      for (final MapEntry<(String, String), PreloadCallback> entry
+          in _preloadCallbacks.entries) {
+        if (entry.key.$2 == preloadId) {
+          callback = entry.value;
+          resolvedClassName = entry.key.$1;
+          break;
+        }
+      }
+    }
+    final AdFormat format = _formatForClassName(resolvedClassName);
     switch (eventName) {
       case 'onAdPreloaded':
-        if (callback.onAdPreloaded != null) {
-          final ResponseInfo responseInfo =
-              arguments['responseInfo'] as ResponseInfo;
-          callback.onAdPreloaded!(preloadId, responseInfo);
-        }
+        final ResponseInfo responseInfo =
+            arguments['responseInfo'] as ResponseInfo;
+        final MediationWaterfallReport waterfall =
+            MediationWaterfallReport.fromResponseInfo(responseInfo);
+        AdDiagnostics.instance.record(
+          AdPreloadEvent(
+            preloadId: preloadId,
+            format: format,
+            action: 'preloaded',
+            waterfall: waterfall,
+          ),
+        );
+        callback?.onAdPreloaded?.call(preloadId, responseInfo);
         break;
       case 'onAdsExhausted':
-        if (callback.onAdsExhausted != null) {
-          callback.onAdsExhausted!(preloadId);
-        }
+        AdDiagnostics.instance.record(
+          AdPreloadEvent(
+            preloadId: preloadId,
+            format: format,
+            action: 'exhausted',
+            availableCount: 0,
+          ),
+        );
+        callback?.onAdsExhausted?.call(preloadId);
         break;
       case 'onAdFailedToPreload':
-        if (callback.onAdFailedToPreload != null) {
-          final AdError error = arguments['error'] as AdError;
-          callback.onAdFailedToPreload!(preloadId, error);
-        }
+        final AdError error = arguments['error'] as AdError;
+        AdDiagnostics.instance.record(
+          AdPreloadEvent(
+            preloadId: preloadId,
+            format: format,
+            action: 'failed',
+            error: error.toAdException(format: format),
+          ),
+        );
+        callback?.onAdFailedToPreload?.call(preloadId, error);
         break;
     }
+  }
+
+  /// Returns a JSON-encodable snapshot of currently tracked active ad instances.
+  List<Map<String, Object?>> getActiveAdsSnapshot() {
+    final DateTime now = DateTime.now();
+    final List<Map<String, Object?>> snapshot = <Map<String, Object?>>[];
+    for (final int adId in _loadedAds.keys) {
+      final Ad? ad = _loadedAds[adId];
+      if (ad == null) continue;
+      final DateTime created = _adCreatedAt[adId] ?? now;
+      final bool isMounted = _mountedWidgetAdIds.contains(adId);
+      final int ageSeconds = now.difference(created).inSeconds;
+      snapshot.add(<String, Object?>{
+        'adId': adId,
+        'adUnitId': ad.adUnitId,
+        'format': _formatForAd(ad).name,
+        'runtimeType': ad.runtimeType.toString(),
+        'isMounted': isMounted,
+        'hasResponseInfo': ad.responseInfo != null,
+        'winningAdapter':
+            ad.responseInfo?.loadedAdapterResponseInfo?.adSourceName,
+        'ageSeconds': ageSeconds,
+        'suspectedLeak': ad is AdWithView && !isMounted && ageSeconds > 30,
+      });
+    }
+    return snapshot;
   }
 
   /// Invokes load and dispose calls.
@@ -287,6 +400,31 @@ class AdInstanceManager {
     Map<dynamic, dynamic> arguments,
   ) {
     ad.responseInfo = arguments['responseInfo'];
+    final RewardItem? rewardItem = arguments['rewardItem'] as RewardItem?;
+    if (rewardItem != null) {
+      if (ad is RewardedAd) {
+        ad.rewardItem = rewardItem;
+      } else if (ad is RewardedInterstitialAd) {
+        ad.rewardItem = rewardItem;
+      }
+    }
+    final int adId = adIdFor(ad) ?? -1;
+    final DateTime? startedAt = _adLoadStartedAt.remove(adId);
+    final Duration latency = startedAt == null
+        ? Duration.zero
+        : DateTime.now().difference(startedAt);
+    AdDiagnostics.instance.record(
+      AdLoadSucceededEvent(
+        adId: adId,
+        adUnitId: ad.adUnitId,
+        format: _formatForAd(ad),
+        latency: latency,
+        responseInfo: ad.responseInfo,
+        waterfall: ad.responseInfo == null
+            ? null
+            : MediationWaterfallReport.fromResponseInfo(ad.responseInfo),
+      ),
+    );
     if (ad is AdWithView) {
       ad.listener.onAdLoaded?.call(ad);
     } else if (ad is RewardedAd) {
@@ -309,24 +447,39 @@ class AdInstanceManager {
     String eventName,
     Map<dynamic, dynamic> arguments,
   ) {
+    final LoadAdError loadAdError = arguments['loadAdError'] as LoadAdError;
+    final int adId = adIdFor(ad) ?? -1;
+    final DateTime? startedAt = _adLoadStartedAt.remove(adId);
+    final Duration latency = startedAt == null
+        ? Duration.zero
+        : DateTime.now().difference(startedAt);
+    AdDiagnostics.instance.record(
+      AdLoadFailedEvent(
+        adId: adId,
+        error: loadAdError.toAdException(
+          adUnitId: ad.adUnitId,
+          format: _formatForAd(ad),
+          latency: latency,
+        ),
+      ),
+    );
     if (ad is AdWithView) {
-      ad.listener.onAdFailedToLoad?.call(ad, arguments['loadAdError']);
+      ad.listener.onAdFailedToLoad?.call(ad, loadAdError);
     } else if (ad is RewardedAd) {
       ad.dispose();
-      ad.rewardedAdLoadCallback.onAdFailedToLoad.call(arguments['loadAdError']);
+      ad.rewardedAdLoadCallback.onAdFailedToLoad.call(loadAdError);
     } else if (ad is InterstitialAd) {
       ad.dispose();
-      ad.adLoadCallback.onAdFailedToLoad.call(arguments['loadAdError']);
+      ad.adLoadCallback.onAdFailedToLoad.call(loadAdError);
     } else if (ad is RewardedInterstitialAd) {
       ad.dispose();
-      ad.rewardedInterstitialAdLoadCallback.onAdFailedToLoad.call(
-        arguments['loadAdError'],
-      );
+      ad.rewardedInterstitialAdLoadCallback.onAdFailedToLoad.call(loadAdError);
     } else if (ad is AdManagerInterstitialAd) {
       ad.dispose();
-      ad.adLoadCallback.onAdFailedToLoad.call(arguments['loadAdError']);
+      ad.adLoadCallback.onAdFailedToLoad.call(loadAdError);
     } else if (ad is AppOpenAd) {
-      ad.adLoadCallback.onAdFailedToLoad.call(arguments['loadAdError']);
+      ad.dispose();
+      ad.adLoadCallback.onAdFailedToLoad.call(loadAdError);
     } else {
       debugPrint('invalid ad: $ad, for event name: $eventName');
     }
@@ -382,6 +535,14 @@ class AdInstanceManager {
   }
 
   void _invokeOnAdShowedFullScreenContent(Ad ad, String eventName) {
+    AdDiagnostics.instance.record(
+      AdShowOutcomeEvent(
+        adId: adIdFor(ad) ?? -1,
+        adUnitId: ad.adUnitId,
+        format: _formatForAd(ad),
+        outcome: 'showed',
+      ),
+    );
     if (ad is RewardedAd) {
       ad.fullScreenContentCallback?.onAdShowedFullScreenContent?.call(ad);
     } else if (ad is InterstitialAd) {
@@ -398,6 +559,14 @@ class AdInstanceManager {
   }
 
   void _invokeOnAdDismissedFullScreenContent(Ad ad, String eventName) {
+    AdDiagnostics.instance.record(
+      AdShowOutcomeEvent(
+        adId: adIdFor(ad) ?? -1,
+        adUnitId: ad.adUnitId,
+        format: _formatForAd(ad),
+        outcome: 'dismissed',
+      ),
+    );
     if (ad is RewardedAd) {
       ad.fullScreenContentCallback?.onAdDismissedFullScreenContent?.call(ad);
     } else if (ad is InterstitialAd) {
@@ -418,30 +587,43 @@ class AdInstanceManager {
     String eventName,
     Map<dynamic, dynamic> arguments,
   ) {
+    final AdError adError = arguments['error'] as AdError;
+    AdDiagnostics.instance.record(
+      AdShowOutcomeEvent(
+        adId: adIdFor(ad) ?? -1,
+        adUnitId: ad.adUnitId,
+        format: _formatForAd(ad),
+        outcome: 'failed',
+        error: adError.toPresentationException(
+          adUnitId: ad.adUnitId,
+          format: _formatForAd(ad),
+        ),
+      ),
+    );
     if (ad is RewardedAd) {
       ad.fullScreenContentCallback?.onAdFailedToShowFullScreenContent?.call(
         ad,
-        arguments['error'],
+        adError,
       );
     } else if (ad is InterstitialAd) {
       ad.fullScreenContentCallback?.onAdFailedToShowFullScreenContent?.call(
         ad,
-        arguments['error'],
+        adError,
       );
     } else if (ad is RewardedInterstitialAd) {
       ad.fullScreenContentCallback?.onAdFailedToShowFullScreenContent?.call(
         ad,
-        arguments['error'],
+        adError,
       );
     } else if (ad is AdManagerInterstitialAd) {
       ad.fullScreenContentCallback?.onAdFailedToShowFullScreenContent?.call(
         ad,
-        arguments['error'],
+        adError,
       );
     } else if (ad is AppOpenAd) {
       ad.fullScreenContentCallback?.onAdFailedToShowFullScreenContent?.call(
         ad,
-        arguments['error'],
+        adError,
       );
     } else {
       debugPrint('invalid ad: $ad, for event name: $eventName');
@@ -449,6 +631,13 @@ class AdInstanceManager {
   }
 
   void _invokeOnAdImpression(Ad ad, String eventName) {
+    AdDiagnostics.instance.record(
+      AdImpressionEvent(
+        adId: adIdFor(ad) ?? -1,
+        adUnitId: ad.adUnitId,
+        format: _formatForAd(ad),
+      ),
+    );
     if (ad is AdWithView) {
       ad.listener.onAdImpression?.call(ad);
     } else if (ad is RewardedAd) {
@@ -467,6 +656,13 @@ class AdInstanceManager {
   }
 
   void _invokeOnAdClicked(Ad ad, String eventName) {
+    AdDiagnostics.instance.record(
+      AdClickedEvent(
+        adId: adIdFor(ad) ?? -1,
+        adUnitId: ad.adUnitId,
+        format: _formatForAd(ad),
+      ),
+    );
     if (ad is NativeAd) {
       ad.listener.onAdClicked?.call(ad);
     } else if (ad is AdWithView) {
@@ -513,19 +709,32 @@ class AdInstanceManager {
         precisionType = PrecisionType.unknown;
         break;
     }
+    final num rawMicros = arguments['valueMicros'] as num;
+    final String currencyCode = arguments['currencyCode'] as String;
+    AdDiagnostics.instance.record(
+      AdPaidEvent(
+        adId: adIdFor(ad) ?? -1,
+        adUnitId: ad.adUnitId,
+        format: _formatForAd(ad),
+        valueMicros: rawMicros.round(),
+        precision: precisionType,
+        currencyCode: currencyCode,
+        responseInfo: ad.responseInfo,
+      ),
+    );
     if (ad is AdWithView) {
       ad.listener.onPaidEvent?.call(
         ad,
-        arguments['valueMicros'].toDouble(),
+        rawMicros.toDouble(),
         precisionType,
-        arguments['currencyCode'],
+        currencyCode,
       );
     } else if (ad is AdWithoutView) {
       ad.onPaidEvent?.call(
         ad,
-        arguments['valueMicros'].toDouble(),
+        rawMicros.toDouble(),
         precisionType,
-        arguments['currencyCode'],
+        currencyCode,
       );
     } else {
       debugPrint('invalid ad: $ad, for event name: $eventName');
@@ -536,6 +745,51 @@ class AdInstanceManager {
     return (await instanceManager.channel.invokeMethod<InitializationStatus>(
       'MobileAds#initialize',
     ))!;
+  }
+
+  Future<Map<dynamic, dynamic>?> checkConfiguration() {
+    return channel.invokeMethod<Map<dynamic, dynamic>>(
+      'MobileAds#checkConfiguration',
+    );
+  }
+
+  Future<ResponseInfo?> peekPreloadedResponseInfo(
+    String className,
+    String preloadId,
+  ) {
+    return channel.invokeMethod<ResponseInfo>(
+      'MobileAds#peekAdResponseInfo',
+      <String, dynamic>{'preloadId': preloadId, 'className': className},
+    );
+  }
+
+  Future<double?> getNativeAdIntrinsicHeight(
+    NativeAd ad,
+    double logicalWidth,
+  ) async {
+    final int? adId = adIdFor(ad);
+    if (adId == null || logicalWidth <= 0) {
+      return null;
+    }
+    final num? height = await channel.invokeMethod<num?>(
+      'getNativeAdIntrinsicHeight',
+      <String, dynamic>{'adId': adId, 'width': logicalWidth},
+    );
+    return height?.toDouble();
+  }
+
+  void _recordLoadStarted(int adId, Ad ad) {
+    final DateTime now = DateTime.now();
+    _adCreatedAt[adId] = now;
+    _adLoadStartedAt[adId] = now;
+    AdDiagnostics.instance.record(
+      AdLoadStartedEvent(
+        adId: adId,
+        adUnitId: ad.adUnitId,
+        format: _formatForAd(ad),
+        timestamp: now,
+      ),
+    );
   }
 
   Future<AdSize?> getAdSize(Ad ad) =>
@@ -578,6 +832,7 @@ class AdInstanceManager {
 
     final int adId = _nextAdId++;
     _loadedAds[adId] = ad;
+    _recordLoadStarted(adId, ad);
     return channel.invokeMethod<void>('loadBannerAd', <dynamic, dynamic>{
       'adId': adId,
       'adUnitId': ad.adUnitId,
@@ -593,6 +848,7 @@ class AdInstanceManager {
 
     final int adId = _nextAdId++;
     _loadedAds[adId] = ad;
+    _recordLoadStarted(adId, ad);
     return channel.invokeMethod<void>('loadInterstitialAd', <dynamic, dynamic>{
       'adId': adId,
       'adUnitId': ad.adUnitId,
@@ -610,7 +866,8 @@ class AdInstanceManager {
 
     final int adId = _nextAdId++;
     _loadedAds[adId] = ad;
-    return channel.invokeMethod<void>('loadNativeAd', <dynamic, dynamic>{
+    _recordLoadStarted(adId, ad);
+    final Map<dynamic, dynamic> arguments = <dynamic, dynamic>{
       'adId': adId,
       'adUnitId': ad.adUnitId,
       'request': ad.request,
@@ -619,7 +876,11 @@ class AdInstanceManager {
       'nativeAdOptions': ad.nativeAdOptions,
       'customOptions': ad.customOptions,
       'nativeTemplateStyle': ad.nativeTemplateStyle,
-    });
+    };
+    if (ad.nativeTemplateStyle?.cornerRadius != null) {
+      arguments['cornerRadius'] = ad.nativeTemplateStyle!.cornerRadius;
+    }
+    return channel.invokeMethod<void>('loadNativeAd', arguments);
   }
 
   /// Starts loading the ad if not previously loaded.
@@ -632,6 +893,7 @@ class AdInstanceManager {
 
     final int adId = _nextAdId++;
     _loadedAds[adId] = ad;
+    _recordLoadStarted(adId, ad);
     return channel.invokeMethod<void>('loadRewardedAd', <dynamic, dynamic>{
       'adId': adId,
       'adUnitId': ad.adUnitId,
@@ -650,6 +912,7 @@ class AdInstanceManager {
 
     final int adId = _nextAdId++;
     _loadedAds[adId] = ad;
+    _recordLoadStarted(adId, ad);
     return channel
         .invokeMethod<void>('loadRewardedInterstitialAd', <dynamic, dynamic>{
           'adId': adId,
@@ -667,6 +930,7 @@ class AdInstanceManager {
 
     final int adId = _nextAdId++;
     _loadedAds[adId] = ad;
+    _recordLoadStarted(adId, ad);
     return channel.invokeMethod<void>('loadAppOpenAd', <dynamic, dynamic>{
       'adId': adId,
       'adUnitId': ad.adUnitId,
@@ -685,6 +949,7 @@ class AdInstanceManager {
 
     final int adId = _nextAdId++;
     _loadedAds[adId] = ad;
+    _recordLoadStarted(adId, ad);
     return channel
         .invokeMethod<void>('loadAdManagerBannerAd', <dynamic, dynamic>{
           'adId': adId,
@@ -704,6 +969,7 @@ class AdInstanceManager {
 
     final int adId = _nextAdId++;
     _loadedAds[adId] = ad;
+    _recordLoadStarted(adId, ad);
     return channel.invokeMethod<void>('loadFluidAd', <dynamic, dynamic>{
       'adId': adId,
       'sizes': ad.sizes,
@@ -722,6 +988,7 @@ class AdInstanceManager {
 
     final int adId = _nextAdId++;
     _loadedAds[adId] = ad;
+    _recordLoadStarted(adId, ad);
     return channel.invokeMethod<void>(
       'loadAdManagerInterstitialAd',
       <dynamic, dynamic>{
@@ -738,6 +1005,7 @@ class AdInstanceManager {
   /// Tracks an ad under an adId.
   void trackAd(Ad ad, int adId) {
     _loadedAds[adId] = ad;
+    _adCreatedAt[adId] = DateTime.now();
   }
 
   /// Free the plugin resources associated with this ad.
@@ -749,6 +1017,18 @@ class AdInstanceManager {
     final Ad? disposedAd = _loadedAds.remove(adId);
     if (disposedAd == null) {
       return Future<void>.value();
+    }
+    if (adId != null) {
+      _adCreatedAt.remove(adId);
+      _adLoadStartedAt.remove(adId);
+      _mountedWidgetAdIds.remove(adId);
+      AdDiagnostics.instance.record(
+        AdDisposedEvent(
+          adId: adId,
+          adUnitId: ad.adUnitId,
+          format: _formatForAd(ad),
+        ),
+      );
     }
     return channel.invokeMethod<void>('disposeAd', <dynamic, dynamic>{
       'adId': adId,

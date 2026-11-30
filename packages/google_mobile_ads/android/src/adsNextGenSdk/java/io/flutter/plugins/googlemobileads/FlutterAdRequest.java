@@ -23,6 +23,8 @@ import com.google.android.gms.ads.mediation.admob.AdMobAdapter;
 import com.google.android.libraries.ads.mobile.sdk.banner.AdSize;
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdRequest;
 import com.google.android.libraries.ads.mobile.sdk.common.AdRequest;
+import com.google.android.libraries.ads.mobile.sdk.common.BaseRequestBuilder;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdRequest;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -322,6 +324,67 @@ class FlutterAdRequest {
     }
     builder.setRequestAgent(requestAgent);
     return builder;
+  }
+
+  /** Populates targeting and extras on any Decagon {@link BaseRequestBuilder}. */
+  protected <T extends BaseRequestBuilder<T>> T populateRequestBuilder(
+      T builder, String adUnitId) {
+    if (keywords != null) {
+      for (final String keyword : keywords) {
+        builder.addKeyword(keyword);
+      }
+    }
+    if (contentUrl != null) {
+      builder.setContentUrl(contentUrl);
+    }
+
+    Map<Class<? extends MediationExtrasReceiver>, Bundle> networkExtras = new HashMap<>();
+    if (mediationExtras != null) {
+      for (FlutterMediationExtras flutterExtras : mediationExtras) {
+        Pair<Class<? extends MediationExtrasReceiver>, Bundle> pair =
+            flutterExtras.getMediationExtras();
+        networkExtras.put(pair.first, pair.second);
+      }
+    } else if (mediationNetworkExtrasProvider != null) {
+      Map<Class<? extends MediationExtrasReceiver>, Bundle> providedExtras =
+          mediationNetworkExtrasProvider.getMediationExtras(adUnitId, mediationExtrasIdentifier);
+      networkExtras.putAll(providedExtras);
+    }
+
+    if (adMobExtras != null && !adMobExtras.isEmpty()) {
+      Bundle adMobBundle = new Bundle();
+      for (Map.Entry<String, String> extra : adMobExtras.entrySet()) {
+        adMobBundle.putString(extra.getKey(), extra.getValue());
+      }
+      networkExtras.put(AdMobAdapter.class, adMobBundle);
+    }
+
+    if (nonPersonalizedAds != null && nonPersonalizedAds) {
+      Bundle adMobBundle = networkExtras.get(AdMobAdapter.class);
+      if (adMobBundle == null) {
+        adMobBundle = new Bundle();
+      }
+      adMobBundle.putString("npa", "1");
+      networkExtras.put(AdMobAdapter.class, adMobBundle);
+    }
+
+    for (Entry<Class<? extends MediationExtrasReceiver>, Bundle> entry : networkExtras.entrySet()) {
+      builder.putAdSourceExtrasBundle(entry.getKey(), entry.getValue());
+    }
+
+    if (neighboringContentUrls != null) {
+      builder.setNeighboringContentUrls(new HashSet<String>(neighboringContentUrls));
+    }
+    if (requestAgent != null) {
+      builder.setRequestAgent(requestAgent);
+    }
+    return builder;
+  }
+
+  /** Populates targeting and extras on a Decagon {@link NativeAdRequest.Builder}. */
+  protected NativeAdRequest.Builder populateNativeAdRequestBuilder(
+      NativeAdRequest.Builder builder, String adUnitId) {
+    return populateRequestBuilder(builder, adUnitId);
   }
 
   AdRequest asAdRequest(String adUnitId) {

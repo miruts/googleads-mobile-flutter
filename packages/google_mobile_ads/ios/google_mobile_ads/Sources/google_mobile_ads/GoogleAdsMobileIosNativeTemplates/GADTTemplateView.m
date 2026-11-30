@@ -68,6 +68,13 @@ static NSString *const GADTBlue = @"#5C84F0";
   NSDictionary<GADTNativeTemplateStyleKey, NSObject *> *_defaultStyles;
 }
 
+- (instancetype)initProgrammaticWithFrame:(CGRect)frame {
+  if (self = [super initWithFrame:frame]) {
+    self.translatesAutoresizingMaskIntoConstraints = NO;
+  }
+  return self;
+}
+
 - (instancetype)initWithFrame:(CGRect)frame {
   if (self = [super initWithFrame:frame]) {
     _rootView =
@@ -120,8 +127,10 @@ static NSString *const GADTBlue = @"#5C84F0";
         ((NSNumber *)[self styleForKey:GADTNativeTemplateStyleKeyCornerRadius])
             .floatValue;
 
-    // Rounded corners
-    self.iconView.layer.cornerRadius = roundedCornerRadius;
+    // Rounded corners for container, icon, and CTA button
+    self.layer.cornerRadius = roundedCornerRadius;
+    self.clipsToBounds = YES;
+    self.iconView.layer.cornerRadius = MIN(roundedCornerRadius, 12.0f);
     self.iconView.clipsToBounds = YES;
     ((UIButton *)self.callToActionView).layer.cornerRadius =
         roundedCornerRadius;

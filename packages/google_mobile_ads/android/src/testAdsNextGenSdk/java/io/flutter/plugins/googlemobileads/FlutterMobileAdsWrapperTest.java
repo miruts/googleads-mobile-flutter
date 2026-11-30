@@ -15,15 +15,27 @@
 package io.flutter.plugins.googlemobileads;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
+import android.content.Context;
+import androidx.test.core.app.ApplicationProvider;
 import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationConfig;
+import io.flutter.plugin.common.MethodChannel;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
 public class FlutterMobileAdsWrapperTest {
@@ -47,5 +59,30 @@ public class FlutterMobileAdsWrapperTest {
     }
     assertEquals(1, nonAppIdStrings.size());
     assertEquals(Constants.REQUEST_AGENT_PREFIX_VERSIONED, nonAppIdStrings.get(0));
+  }
+
+  @Test
+  public void initialize_missingAppId_failsFastWithError() {
+    Context context = ApplicationProvider.getApplicationContext();
+    MethodChannel.Result result = mock(MethodChannel.Result.class);
+    FlutterMobileAdsWrapper wrapper = new FlutterMobileAdsWrapper();
+
+    wrapper.initialize(context, new FlutterInitializationListener(result));
+    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+
+    verify(result).error(eq("APP_ID_MISSING"), anyString(), isNull());
+    assertFalse(wrapper.isInitInProgress());
+  }
+
+  @Test
+  public void checkConfiguration_reportsMissingAppIdAndStack() {
+    Context context = ApplicationProvider.getApplicationContext();
+    FlutterMobileAdsWrapper wrapper = new FlutterMobileAdsWrapper();
+
+    Map<String, Object> config = wrapper.checkConfiguration(context);
+
+    assertEquals("android", config.get("platform"));
+    assertEquals("adsNextGenSdk", config.get("sdkStack"));
+    assertEquals(false, config.get("hasApplicationId"));
   }
 }

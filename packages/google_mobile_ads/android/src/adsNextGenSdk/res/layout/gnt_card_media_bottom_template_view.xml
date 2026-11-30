@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+  <com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdView
+      android:id="@+id/native_ad_view"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:background="@drawable/gnt_outline_shape">
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/background"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="12dp">
+
+      <ImageView
+          android:id="@+id/icon"
+          android:layout_width="40dp"
+          android:layout_height="40dp"
+          android:scaleType="centerCrop"
+          app:layout_constraintStart_toStartOf="parent"
+          app:layout_constraintTop_toTopOf="parent" />
+
+      <TextView
+          android:id="@+id/primary"
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="10dp"
+          android:ellipsize="end"
+          android:maxLines="1"
+          android:textColor="@color/gnt_black"
+          android:textSize="16sp"
+          android:textStyle="bold"
+          app:layout_constraintStart_toEndOf="@id/icon"
+          app:layout_constraintEnd_toEndOf="parent"
+          app:layout_constraintTop_toTopOf="parent" />
+
+      <LinearLayout
+          android:id="@+id/row_two"
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="10dp"
+          android:layout_marginTop="4dp"
+          android:gravity="center_vertical"
+          android:orientation="horizontal"
+          app:layout_constraintStart_toEndOf="@id/icon"
+          app:layout_constraintEnd_toEndOf="parent"
+          app:layout_constraintTop_toBottomOf="@id/primary">
+
+        <TextView
+            android:id="@+id/ad_notification_view"
+            android:layout_width="@dimen/gnt_ad_indicator_width"
+            android:layout_height="@dimen/gnt_ad_indicator_height"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/gnt_rounded_corners_shape"
+            android:gravity="center"
+            android:text="Ad"
+            android:textColor="@color/gnt_ad_green"
+            android:textSize="@dimen/gnt_ad_indicator_text_size"
+            android:textStyle="bold" />
+
+        <RatingBar
+            android:id="@+id/rating_bar"
+            style="?android:attr/ratingBarStyleSmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:numStars="5"
+            android:stepSize="0.1" />
+
+        <TextView
+            android:id="@+id/secondary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/gnt_gray"
+            android:textSize="@dimen/gnt_text_size_small" />
+      </LinearLayout>
+
+      <TextView
+          android:id="@+id/body"
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="10dp"
+          android:ellipsize="end"
+          android:maxLines="2"
+          android:textColor="@color/gnt_gray"
+          android:textSize="13sp"
+          app:layout_constraintStart_toStartOf="parent"
+          app:layout_constraintEnd_toEndOf="parent"
+          app:layout_constraintTop_toBottomOf="@id/icon" />
+
+      <com.google.android.libraries.ads.mobile.sdk.nativead.MediaView
+          android:id="@+id/media_view"
+          android:layout_width="0dp"
+          android:layout_height="170dp"
+          android:layout_marginTop="10dp"
+          app:layout_constraintStart_toStartOf="parent"
+          app:layout_constraintEnd_toEndOf="parent"
+          app:layout_constraintTop_toBottomOf="@id/body" />
+
+      <androidx.appcompat.widget.AppCompatButton
+          android:id="@+id/cta"
+          android:layout_width="0dp"
+          android:layout_height="44dp"
+          android:layout_marginTop="12dp"
+          android:background="@color/gnt_blue"
+          android:textColor="@color/gnt_white"
+          android:textAllCaps="false"
+          android:maxLines="1"
+          app:layout_constraintStart_toStartOf="parent"
+          app:layout_constraintEnd_toEndOf="parent"
+          app:layout_constraintTop_toBottomOf="@id/media_view"
+          app:layout_constraintBottom_toBottomOf="parent" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
+  </com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdView>
+</merge>
