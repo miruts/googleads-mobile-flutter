@@ -1,0 +1,21 @@
+name: google_mobile_ads_v9_compat
+description: Incremental v9 compatibility adapter backed by the google_mobile_ads v10 Decagon/Pigeon engine.
+version: 10.0.0-dev.1
+publish_to: none
+
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+  flutter: ">=3.38.1"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  google_mobile_ads:
+    path: ../google_mobile_ads
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  google_mobile_ads_platform_interface:
+    path: ../google_mobile_ads_platform_interface

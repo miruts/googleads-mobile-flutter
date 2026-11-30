@@ -1,6 +1,7 @@
 name: gma_mediation_applovin
 description: "Mediation Adapter that enables sending ad requests to the AppLovin ad network using the google_mobile_ads plugin."
-version: 2.7.0
+version: 3.0.0-dev.1
+publish_to: none
 repository: https://github.com/googleads/googleads-mobile-flutter/tree/main/packages/mediation/gma_mediation_applovin
 
 environment:
@@ -10,7 +11,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  google_mobile_ads: ^9.1.0
+  google_mobile_ads:
+    path: ../../google_mobile_ads
   meta: ^1.17.0
   plugin_platform_interface: ^2.1.8
 

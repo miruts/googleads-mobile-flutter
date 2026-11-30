@@ -1,33 +1,12 @@
-# Google Mobile Ads for Flutter
+# `google_mobile_ads` v10 (Post-Play-Services Clean-Slate Prototype)
 
-[![google_mobile_ads](https://github.com/googleads/googleads-mobile-flutter/actions/workflows/google_mobile_ads.yaml/badge.svg)](https://github.com/googleads/googleads-mobile-flutter/actions/workflows/google_mobile_ads.yaml)
+Federated, Dart 3-native Google Mobile Ads SDK for Flutter targeting **Decagon Android (`ads-mobile-sdk:1.5.0`) + UMP `4.0.0`** and **Nonagon iOS (`Google-Mobile-Ads-SDK ~> 13.11`) + UMP** exclusively over Pigeon `@ProxyApi`.
 
-This repository contains the source code for the Google Mobile Ads Flutter
-plugin, which enables publishers to monetize [Flutter](https://flutter.dev/)
-apps using the Google Mobile Ads SDK. 
+## Key Highlights
 
-## Documentation
-
-For instructions on how to use the plugin, please refer to the developer guides
-for [AdMob](https://developers.google.com/admob/flutter/quick-start) and
-[Ad Manager](https://developers.google.com/ad-manager/mobile-ads-sdk/flutter/quick-start).
-
-## Downloads
-
-See [pub.dev](https://pub.dev/packages/google_mobile_ads/versions) for the
-latest releases of the plugin.
-
-## Suggesting improvements
-
-To file bugs, make feature requests, or to suggest other improvements, please
-use [github's issue tracker](https://github.com/googleads/googleads-mobile-flutter/issues).
-
-
-## Other resources
-
-* [AdMob help center](https://support.google.com/admob/?hl=en#topic=7383088)
-* [Ad Manager help center](https://support.google.com/admanager/?hl=en#topic=7505988)
-
-## License
-
-[Apache 2.0 License](https://www.apache.org/licenses/LICENSE-2.0)
+- **Single Entry Point**: `await GoogleAds.instance.start(consent: const ConsentConfig.auto(), preload: [...], observer: ...)`
+- **Declarative Inline Widgets**: `AnchoredBannerAd`, `InlineBannerAd`, `NativeTemplateAd` (6 OMID-compliant cross-platform templates with auto-theming & native-measured intrinsic height), `AdFeedPool` + `AdFeedSlot`, and `AdDebugOverlay`.
+- **Preloader-First Full-Screen Placements**: `InterstitialPlacement`, `RewardedPlacement`, `RewardedInterstitialPlacement`, and `AppOpenPlacement(showOnAppForeground: true)` returning exhaustive Dart 3 `AdShowOutcome` / `RewardedShowOutcome`.
+- **3-Layer Diagnostics & DevTools Extension**: Canonical `sealed class AdException`, `MediationWaterfallReport`, `AdTelemetryObserver`, debug preflight checks, and bundled Flutter DevTools Extension (`extension/devtools/`).
+- **First-Class Unit Testing**: Swap `GoogleAdsPlatform.instance = FakeGoogleAdsPlatform()` from `package:google_mobile_ads_platform_interface/testing.dart`.
+- **Migration Tooling**: `dart fix --apply` via `lib/fix_data.yaml` and incremental `google_mobile_ads_v9_compat` adapter.

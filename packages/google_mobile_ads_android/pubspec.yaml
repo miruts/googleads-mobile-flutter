@@ -1,0 +1,32 @@
+name: google_mobile_ads_android
+description: Android Decagon implementation of the google_mobile_ads v10 plugin.
+version: 10.0.0-dev.1
+publish_to: none
+repository: https://github.com/googleads/googleads-mobile-flutter/tree/main/packages/google_mobile_ads_android
+
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+  flutter: ">=3.38.1"
+
+flutter:
+  plugin:
+    implements: google_mobile_ads
+    platforms:
+      android:
+        package: io.flutter.plugins.googlemobileads
+        pluginClass: GoogleMobileAdsAndroidPlugin
+        dartPluginClass: GoogleMobileAdsAndroid
+
+dependencies:
+  flutter:
+    sdk: flutter
+  google_mobile_ads_platform_interface:
+    path: ../google_mobile_ads_platform_interface
+  meta: ^1.17.0
+  webview_flutter_android: ^4.12.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  pigeon: ^30.0.4

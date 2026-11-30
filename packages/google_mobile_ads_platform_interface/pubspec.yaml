@@ -1,0 +1,19 @@
+name: google_mobile_ads_platform_interface
+description: A common platform interface for the google_mobile_ads v10 plugin.
+version: 10.0.0-dev.1
+repository: https://github.com/googleads/googleads-mobile-flutter/tree/main/packages/google_mobile_ads_platform_interface
+
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+  flutter: ">=3.38.1"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  meta: ^1.17.0
+  plugin_platform_interface: ^2.1.8
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter

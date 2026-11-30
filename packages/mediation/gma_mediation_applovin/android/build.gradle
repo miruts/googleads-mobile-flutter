@@ -55,9 +55,16 @@ android {
 
     dependencies {
         implementation 'com.applovin:applovin-sdk:13.6.2'
-        implementation "com.google.ads.mediation:applovin:$stringVersion"
-        implementation 'com.google.android.gms:play-services-ads:25.1.0'
+        // Reference Decagon-only mediation adapter pattern (apply to remaining 16 gma_mediation_* plugins):
+        // Exclude legacy play-services-ads from the upstream mediation adapter and compileOnly against
+        // Decagon ads-mobile-sdk (runtime artifact is supplied transitively by google_mobile_ads_android).
+        implementation("com.google.ads.mediation:applovin:$stringVersion") {
+            exclude group: 'com.google.android.gms', module: 'play-services-ads'
+            exclude group: 'com.google.android.gms', module: 'play-services-ads-lite'
+        }
+        compileOnly 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.5.0'
         implementation 'androidx.core:core-ktx:1.8.0'
+        testImplementation 'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.5.0'
         testImplementation 'junit:junit:4.13.2'
         testImplementation 'androidx.test:core:1.5.0'
         testImplementation 'androidx.test:core-ktx:1.5.0'

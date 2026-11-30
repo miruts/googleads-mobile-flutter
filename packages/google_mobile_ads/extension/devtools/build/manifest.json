@@ -1,0 +1,9 @@
+{
+  "name": "Google Mobile Ads DevTools",
+  "short_name": "GMA DevTools",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#111318",
+  "theme_color": "#1A73E8",
+  "description": "Live inspector for google_mobile_ads v10+"
+}

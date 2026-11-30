@@ -1,0 +1,5 @@
+name: google_mobile_ads
+issueTracker: https://github.com/googleads/googleads-mobile-flutter/issues
+version: 10.0.0-dev.1
+materialIconCodePoint: '0xe060'
+requiresConnection: true

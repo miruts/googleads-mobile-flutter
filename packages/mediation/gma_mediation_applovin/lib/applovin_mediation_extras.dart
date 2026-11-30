@@ -14,28 +14,15 @@
 
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-/// Extra information sent to the AppLovin adapter through an [AdRequest] or an [AdManagerAdRequest].
-class AppLovinMediationExtras implements MediationExtras {
-  /// Default constructor with required extras value.
-  const AppLovinMediationExtras({required this.isMuted});
+/// Extra information sent to the AppLovin adapter through a unified [AdRequest].
+final class AppLovinMediationExtras extends MediationExtras {
+  AppLovinMediationExtras({required this.isMuted})
+      : super(
+          androidClassName:
+              'io.flutter.plugins.googlemobileads.mediation.gma_mediation_applovin.AppLovinFlutterMediationExtras',
+          iosClassName: 'AppLovinFlutterMediationExtras',
+          extras: <String, Object>{'isMuted': isMuted},
+        );
 
-  /// Specifies whether the loaded AppLovin ad will be muted or not.
   final bool isMuted;
-
-  @override
-  String getAndroidClassName() {
-    return "io.flutter.plugins.googlemobileads.mediation.gma_mediation_applovin.AppLovinFlutterMediationExtras";
-  }
-
-  @override
-  String getIOSClassName() {
-    return "AppLovinFlutterMediationExtras";
-  }
-
-  @override
-  Map<String, dynamic> getExtras() {
-    return <String, dynamic>{
-      "isMuted": isMuted,
-    };
-  }
 }

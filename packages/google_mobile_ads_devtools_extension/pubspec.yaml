@@ -1,0 +1,21 @@
+name: google_mobile_ads_devtools_extension
+description: Official Flutter DevTools extension for google_mobile_ads v10+.
+version: 10.0.0-dev.1
+publish_to: none
+
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+  flutter: ">=3.38.1"
+
+dependencies:
+  devtools_extensions: ^0.5.1
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

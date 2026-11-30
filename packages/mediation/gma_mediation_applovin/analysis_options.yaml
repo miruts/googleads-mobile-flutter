@@ -17,3 +17,6 @@ include: package:lint/package.yaml
 analyzer:
   exclude:
   - '**.g.dart'
+  - build/**
+  - android/**
+  - ios/**
