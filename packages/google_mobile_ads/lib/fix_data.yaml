@@ -1,0 +1,57 @@
+# Automated `dart fix --apply` migration rules from google_mobile_ads v9 -> v10.
+version: 1
+transforms:
+  - title: "Rename MobileAds to GoogleAds"
+    date: 2026-11-30
+    element:
+      uris: ['package:google_mobile_ads/google_mobile_ads.dart']
+      class: 'MobileAds'
+    changes:
+      - kind: 'rename'
+        newName: 'GoogleAds'
+
+  - title: "Migrate MobileAds.initialize() to GoogleAds.start()"
+    date: 2026-11-30
+    element:
+      uris: ['package:google_mobile_ads/google_mobile_ads.dart']
+      method: 'initialize'
+      inClass: 'MobileAds'
+    changes:
+      - kind: 'rename'
+        newName: 'start'
+
+  - title: "Migrate AdManagerAdRequest to unified AdRequest"
+    date: 2026-11-30
+    element:
+      uris: ['package:google_mobile_ads/google_mobile_ads.dart']
+      class: 'AdManagerAdRequest'
+    changes:
+      - kind: 'rename'
+        newName: 'AdRequest'
+
+  - title: "Migrate AdError to sealed AdException"
+    date: 2026-11-30
+    element:
+      uris: ['package:google_mobile_ads/google_mobile_ads.dart']
+      class: 'AdError'
+    changes:
+      - kind: 'rename'
+        newName: 'AdException'
+
+  - title: "Migrate LoadAdError to AdLoadException"
+    date: 2026-11-30
+    element:
+      uris: ['package:google_mobile_ads/google_mobile_ads.dart']
+      class: 'LoadAdError'
+    changes:
+      - kind: 'rename'
+        newName: 'AdLoadException'
+
+  - title: "Migrate FormError to AdConsentException"
+    date: 2026-11-30
+    element:
+      uris: ['package:google_mobile_ads/google_mobile_ads.dart']
+      class: 'FormError'
+    changes:
+      - kind: 'rename'
+        newName: 'AdConsentException'
