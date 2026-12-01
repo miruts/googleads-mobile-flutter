@@ -65,10 +65,16 @@ abstract class GoogleAdsPlatform extends PlatformInterface {
   /// Foreground / background lifecycle events.
   Stream<AppState> get appStateStream;
 
+  /// Emits when mediation adapter initialization (Phase 2) finishes.
+  Stream<InitializationStatus> get adapterInitializationStream;
+
   /// Stream of events from native `*AdPreloader` buffers.
   Stream<PreloadEvent> get preloadEvents;
 
-  Future<InitializationStatus> initialize({
+  /// Initializes the core native SDK (Phase 1) and returns once ad APIs are
+  /// safe to call. Mediation adapter readiness arrives on
+  /// [adapterInitializationStream].
+  Future<void> initialize({
     RequestConfiguration? requestConfiguration,
     bool disableMediationAdapterInitialization = false,
   });
@@ -189,11 +195,17 @@ final class _UnimplementedGoogleAdsPlatform extends GoogleAdsPlatform {
       throw UnimplementedError('appStateStream has not been implemented.');
 
   @override
+  Stream<InitializationStatus> get adapterInitializationStream =>
+      throw UnimplementedError(
+        'adapterInitializationStream has not been implemented.',
+      );
+
+  @override
   Stream<PreloadEvent> get preloadEvents =>
       throw UnimplementedError('preloadEvents has not been implemented.');
 
   @override
-  Future<InitializationStatus> initialize({
+  Future<void> initialize({
     RequestConfiguration? requestConfiguration,
     bool disableMediationAdapterInitialization = false,
   }) =>

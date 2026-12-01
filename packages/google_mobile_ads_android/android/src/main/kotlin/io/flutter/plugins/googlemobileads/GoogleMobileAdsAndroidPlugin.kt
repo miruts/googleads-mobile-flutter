@@ -42,7 +42,6 @@ class GoogleMobileAdsAndroidPlugin : FlutterPlugin, ActivityAware, DefaultLifecy
   private var activity: Activity? = null
   private var coreFlutterApi: GoogleAdsCoreFlutterApi? = null
   private var proxyRegistrar: GoogleAdsProxyApiRegistrar? = null
-  private val sdkReadyGate = SdkReadyGate()
 
   companion object {
     private val nativeAdFactories = ConcurrentHashMap<String, NativeAdFactory>()
@@ -62,11 +61,12 @@ class GoogleMobileAdsAndroidPlugin : FlutterPlugin, ActivityAware, DefaultLifecy
 
   override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
     pluginBinding = binding
-    coreFlutterApi = GoogleAdsCoreFlutterApi(binding.binaryMessenger)
+    val flutterApi = GoogleAdsCoreFlutterApi(binding.binaryMessenger)
+    coreFlutterApi = flutterApi
 
     val coreApi = GoogleAdsCoreHostApiImpl(
       applicationContext = binding.applicationContext,
-      sdkReadyGate = sdkReadyGate,
+      coreFlutterApi = flutterApi,
       activityProvider = { activity },
       flutterEngineProvider = { pluginBinding?.flutterEngine },
     )
@@ -75,7 +75,6 @@ class GoogleMobileAdsAndroidPlugin : FlutterPlugin, ActivityAware, DefaultLifecy
     val registrar = GoogleAdsProxyApiRegistrar(
       binaryMessenger = binding.binaryMessenger,
       applicationContext = binding.applicationContext,
-      sdkReadyGate = sdkReadyGate,
       activityProvider = { activity },
       nativeAdFactoryProvider = { factoryId -> nativeAdFactories[factoryId] },
     )

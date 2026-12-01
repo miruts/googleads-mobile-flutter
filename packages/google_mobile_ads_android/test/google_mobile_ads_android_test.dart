@@ -110,5 +110,25 @@ void main() {
       android.onAppStateChanged(WireAppState.background);
       expect(await next, AppState.background);
     });
+
+    test('forwards onAdaptersInitialized onto adapterInitializationStream', () async {
+      final GoogleMobileAdsAndroid android = GoogleMobileAdsAndroid();
+      final Future<InitializationStatus> next =
+          android.adapterInitializationStream.first;
+      android.onAdaptersInitialized(
+        WireInitializationStatus(
+          adapterStatuses: <String, WireAdapterInitStatus>{
+            'AdMob': WireAdapterInitStatus(
+              state: WireAdapterInitState.ready,
+              description: 'Ready',
+              latencyMillis: 14,
+            ),
+          },
+        ),
+      );
+      final InitializationStatus decoded = await next;
+      expect(decoded.adapterStatuses['AdMob']?.state, AdapterInitializationState.ready);
+      expect(decoded.adapterStatuses['AdMob']?.latencyMillis, 14);
+    });
   });
 }

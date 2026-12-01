@@ -364,11 +364,17 @@ class FakeGoogleAdsPlatform extends GoogleAdsPlatform {
 
   final StreamController<AppState> _appStateController =
       StreamController<AppState>.broadcast();
+  final StreamController<InitializationStatus> _adapterInitController =
+      StreamController<InitializationStatus>.broadcast();
   final StreamController<PreloadEvent> _preloadEventsController =
       StreamController<PreloadEvent>.broadcast();
 
   @override
   Stream<AppState> get appStateStream => _appStateController.stream;
+
+  @override
+  Stream<InitializationStatus> get adapterInitializationStream =>
+      _adapterInitController.stream;
 
   @override
   Stream<PreloadEvent> get preloadEvents => _preloadEventsController.stream;
@@ -500,8 +506,23 @@ class FakeGoogleAdsPlatform extends GoogleAdsPlatform {
     );
   }
 
+  /// When set, `initialize()` suspends Phase 1 until this completer resolves.
+  Completer<void>? pendingInitializeGate;
+
+  /// When true, Phase 2 adapter readiness is deferred until
+  /// [completeAdapterInitialization] is called.
+  bool deferAdapterInitialization = false;
+
+  /// Emits Phase 2 adapter initialization status onto
+  /// [adapterInitializationStream].
+  void completeAdapterInitialization([InitializationStatus? status]) {
+    if (!_adapterInitController.isClosed) {
+      _adapterInitController.add(status ?? initializationStatus);
+    }
+  }
+
   @override
-  Future<InitializationStatus> initialize({
+  Future<void> initialize({
     RequestConfiguration? requestConfiguration,
     bool disableMediationAdapterInitialization = false,
   }) async {
@@ -512,8 +533,13 @@ class FakeGoogleAdsPlatform extends GoogleAdsPlatform {
     if (disableMediationAdapterInitialization) {
       mediationInitDisabled = true;
     }
+    if (pendingInitializeGate != null) {
+      await pendingInitializeGate!.future;
+    }
     initialized = true;
-    return initializationStatus;
+    if (!deferAdapterInitialization) {
+      completeAdapterInitialization();
+    }
   }
 
   @override
@@ -902,6 +928,7 @@ class FakeGoogleAdsPlatform extends GoogleAdsPlatform {
 
   Future<void> close() async {
     await _appStateController.close();
+    await _adapterInitController.close();
     await _preloadEventsController.close();
   }
 }

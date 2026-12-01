@@ -239,7 +239,7 @@ class WireConsentRequestOptions {
 @HostApi()
 abstract class GoogleAdsCoreHostApi {
   @async
-  WireInitializationStatus initialize(
+  void initialize(
     WireRequestConfiguration? requestConfiguration,
     bool disableMediationAdapterInitialization,
   );
@@ -298,6 +298,8 @@ abstract class GoogleAdsCoreHostApi {
 @FlutterApi()
 abstract class GoogleAdsCoreFlutterApi {
   void onAppStateChanged(WireAppState state);
+
+  void onAdaptersInitialized(WireInitializationStatus status);
 }
 
 /// GC-tracked native banner ad proxy registered in Pigeon's InstanceManager.

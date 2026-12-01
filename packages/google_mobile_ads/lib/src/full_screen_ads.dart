@@ -190,6 +190,7 @@ final class InterstitialAd {
     required AdUnitId adUnitId,
     AdRequest request = const AdRequest(),
   }) async {
+    await GoogleAds.instance.ensureReadyIfStarting();
     final String resolvedId = GoogleAds.instance.resolveAdUnitId(
       adUnitId,
       format: AdFormat.interstitial,
@@ -250,6 +251,7 @@ final class RewardedAd {
     required AdUnitId adUnitId,
     AdRequest request = const AdRequest(),
   }) async {
+    await GoogleAds.instance.ensureReadyIfStarting();
     final String resolvedId = GoogleAds.instance.resolveAdUnitId(
       adUnitId,
       format: AdFormat.rewarded,
@@ -314,6 +316,7 @@ final class RewardedInterstitialAd {
     required AdUnitId adUnitId,
     AdRequest request = const AdRequest(),
   }) async {
+    await GoogleAds.instance.ensureReadyIfStarting();
     final String resolvedId = GoogleAds.instance.resolveAdUnitId(
       adUnitId,
       format: AdFormat.rewardedInterstitial,
@@ -377,6 +380,7 @@ final class AppOpenAd {
     required AdUnitId adUnitId,
     AdRequest request = const AdRequest(),
   }) async {
+    await GoogleAds.instance.ensureReadyIfStarting();
     final String resolvedId = GoogleAds.instance.resolveAdUnitId(
       adUnitId,
       format: AdFormat.appOpen,

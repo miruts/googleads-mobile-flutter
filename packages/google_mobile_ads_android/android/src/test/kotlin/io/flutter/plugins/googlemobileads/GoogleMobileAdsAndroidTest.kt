@@ -18,18 +18,24 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.google.android.libraries.ads.mobile.sdk.common.AgeRestrictedTreatment
 import com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError
 import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError
 import com.google.android.libraries.ads.mobile.sdk.common.RequestConfiguration
+import com.google.android.libraries.ads.mobile.sdk.initialization.AdapterStatus
 import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationConfig
+import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationStatus
 import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAd
 import io.flutter.plugin.common.BinaryMessenger
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
@@ -65,34 +71,64 @@ class GoogleMobileAdsAndroidTest {
   }
 
   @Test
-  fun sdkReadyGate_queuesDuringInitAndDrainsOnReady() {
-    val gate = SdkReadyGate(runOnMain = { it() })
-    val order = mutableListOf<String>()
+  fun initialize_returnsOnPhase1OffMainThreadAndEmitsAdaptersOnPhase2() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val messenger = mock(BinaryMessenger::class.java)
+    var ranOffMainThread = false
+    var adapterCallback: ((InitializationStatus) -> Unit)? = null
+    var deliveredAdapters: WireInitializationStatus? = null
 
-    gate.markInitializing()
-    gate.runWhenReady(onReady = { order.add("load-1") })
-    gate.runWhenReady(onReady = { order.add("load-2") })
-    assertTrue(order.isEmpty())
+    val hostApi = GoogleAdsCoreHostApiImpl(
+      applicationContext = context,
+      coreFlutterApi = GoogleAdsCoreFlutterApi(messenger),
+      activityProvider = { null },
+      flutterEngineProvider = { null },
+      sdkInitializer = { _, _, listener ->
+        ranOffMainThread = Looper.myLooper() != Looper.getMainLooper()
+        adapterCallback = listener
+      },
+      applicationIdProvider = { "ca-app-pub-3940256099942544~3347511713" },
+      onAdaptersReady = { status -> deliveredAdapters = status },
+    )
 
-    gate.markReady()
-    assertEquals(listOf("load-1", "load-2"), order)
-    assertTrue(gate.isReady)
+    hostApi.initialize(requestConfiguration = null, disableMediationAdapterInitialization = false)
+
+    assertTrue("Expected Decagon initialize on background thread", ranOffMainThread)
+    assertNotNull("Expected adapter callback captured", adapterCallback)
+    assertNull("Phase 1 must return before Phase 2 adapters finish", deliveredAdapters)
+
+    val mockAdapter = mock(AdapterStatus::class.java)
+    `when`(mockAdapter.initializationState).thenReturn(AdapterStatus.InitializationState.COMPLETE)
+    `when`(mockAdapter.description).thenReturn("Ready")
+    `when`(mockAdapter.latency).thenReturn(15)
+    val mockStatus = mock(InitializationStatus::class.java)
+    `when`(mockStatus.adapterStatusMap).thenReturn(mapOf("AdMobAdapter" to mockAdapter))
+
+    adapterCallback!!.invoke(mockStatus)
+
+    val adapters = deliveredAdapters
+    assertNotNull(adapters)
+    assertEquals(WireAdapterInitState.READY, adapters!!.adapterStatuses["AdMobAdapter"]?.state)
+    assertEquals(15L, adapters.adapterStatuses["AdMobAdapter"]?.latencyMillis)
   }
 
   @Test
-  fun sdkReadyGate_propagatesInitFailureToQueuedCallers() {
-    val gate = SdkReadyGate(runOnMain = { it() })
-    var capturedFailure: String? = null
-
-    gate.markInitializing()
-    gate.runWhenReady(
-      onReady = { throw AssertionError("Should not run on failure") },
-      onFailure = { capturedFailure = it },
+  fun initialize_throwsImmediatelyWhenApplicationIdMissing() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val messenger = mock(BinaryMessenger::class.java)
+    val hostApi = GoogleAdsCoreHostApiImpl(
+      applicationContext = context,
+      coreFlutterApi = GoogleAdsCoreFlutterApi(messenger),
+      activityProvider = { null },
+      flutterEngineProvider = { null },
     )
-    gate.markFailed("Missing APPLICATION_ID")
 
-    assertEquals("Missing APPLICATION_ID", capturedFailure)
-    assertFalse(gate.isReady)
+    try {
+      hostApi.initialize(requestConfiguration = null, disableMediationAdapterInitialization = false)
+      fail("Expected GoogleAdsPigeonError for missing APPLICATION_ID")
+    } catch (e: GoogleAdsPigeonError) {
+      assertEquals("app_id_missing", e.code)
+    }
   }
 
   @Test
@@ -198,7 +234,6 @@ class GoogleMobileAdsAndroidTest {
     val registrar = GoogleAdsProxyApiRegistrar(
       binaryMessenger = messenger,
       applicationContext = context,
-      sdkReadyGate = SdkReadyGate(runOnMain = { it() }),
       activityProvider = { null },
       nativeAdFactoryProvider = { null },
     )

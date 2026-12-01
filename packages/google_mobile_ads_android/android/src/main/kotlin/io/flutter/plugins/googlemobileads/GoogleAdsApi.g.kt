@@ -1482,7 +1482,7 @@ private open class GoogleAdsApiPigeonCodec : StandardMessageCodec() {
  * Generated interface from Pigeon that represents a handler of messages from Flutter.
  */
 interface GoogleAdsCoreHostApi {
-  suspend fun initialize(requestConfiguration: WireRequestConfiguration?, disableMediationAdapterInitialization: Boolean): WireInitializationStatus
+  suspend fun initialize(requestConfiguration: WireRequestConfiguration?, disableMediationAdapterInitialization: Boolean)
   fun runPreflightCheck(): WirePreflightReport
   fun getVersionString(): String
   fun updateRequestConfiguration(configuration: WireRequestConfiguration)
@@ -1521,7 +1521,8 @@ interface GoogleAdsCoreHostApi {
             val disableMediationAdapterInitializationArg = args[1] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.initialize(requestConfigurationArg, disableMediationAdapterInitializationArg))
+                api.initialize(requestConfigurationArg, disableMediationAdapterInitializationArg)
+                listOf(null)
               } catch (exception: Throwable) {
                 GoogleAdsApiPigeonUtils.wrapError(exception)
               }
@@ -1877,6 +1878,25 @@ class GoogleAdsCoreFlutterApi(private val binaryMessenger: BinaryMessenger, priv
       val channelName = "dev.flutter.pigeon.google_mobile_ads_android.GoogleAdsCoreFlutterApi.onAppStateChanged$separatedMessageChannelSuffix"
       val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
       channel.send(listOf(stateArg)) {
+        if (it is List<*>) {
+          if (it.size > 1) {
+            continuation.resumeWithException(GoogleAdsPigeonError(it[0] as String, it[1] as String, it[2] as String?))
+          } else {
+            continuation.resume(Unit)
+          }
+        } else {
+          continuation.resumeWithException(GoogleAdsApiPigeonUtils.createConnectionError(channelName))
+        } 
+      }
+    }
+  }
+  suspend fun onAdaptersInitialized(statusArg: WireInitializationStatus)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    return suspendCancellableCoroutine { continuation ->
+      val channelName = "dev.flutter.pigeon.google_mobile_ads_android.GoogleAdsCoreFlutterApi.onAdaptersInitialized$separatedMessageChannelSuffix"
+      val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+      channel.send(listOf(statusArg)) {
         if (it is List<*>) {
           if (it.size > 1) {
             continuation.resumeWithException(GoogleAdsPigeonError(it[0] as String, it[1] as String, it[2] as String?))

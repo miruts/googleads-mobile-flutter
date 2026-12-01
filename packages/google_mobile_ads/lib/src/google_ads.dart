@@ -29,6 +29,7 @@ final class GoogleAdsStartResult {
   const GoogleAdsStartResult({
     required this.initialized,
     required this.consent,
+    this.adaptersReady,
     this.initializationStatus,
     this.preflight,
     this.consentError,
@@ -36,6 +37,7 @@ final class GoogleAdsStartResult {
 
   final bool initialized;
   final ConsentSnapshot consent;
+  final Future<InitializationStatus>? adaptersReady;
   final InitializationStatus? initializationStatus;
   final PreflightCheckResult? preflight;
   final AdConsentException? consentError;
@@ -95,11 +97,40 @@ class GoogleAds {
   late final ConsentManager consent;
 
   bool _sdkInitializeStarted = false;
+  bool _isReady = false;
   bool _useTestIdsInDebug = false;
-  Future<InitializationStatus>? _initFuture;
-  InitializationStatus? _lastInitStatus;
+  Future<void>? _activeStartFuture;
+  Future<void>? _phase1Future;
+  Completer<void> _readyCompleter = Completer<void>()..future.ignore();
+  Completer<InitializationStatus> _adaptersCompleter =
+      Completer<InitializationStatus>()..future.ignore();
+  StreamSubscription<InitializationStatus>? _adapterInitSub;
+  InitializationStatus? _lastAdaptersStatus;
 
-  bool get isInitialized => _lastInitStatus != null;
+  bool get isReady => _isReady;
+  bool get isInitialized => _isReady;
+  bool get areAdaptersReady => _lastAdaptersStatus != null;
+
+  /// Completes as soon as Phase 1 (core SDK initialization) finishes.
+  Future<void> get whenReady => _readyCompleter.future;
+
+  /// Completes asynchronously when Phase 2 (mediation adapters) finishes.
+  Future<InitializationStatus> get adaptersReady => _adaptersCompleter.future;
+
+  InitializationStatus? get lastInitializationStatus => _lastAdaptersStatus;
+
+  /// Suspends callers only while [start] is actively in flight before Phase 1
+  /// finishes, supporting fire-and-forget `unawaited(GoogleAds.instance.start())`
+  /// without native queuing locks.
+  Future<void> ensureReadyIfStarting() async {
+    if (_isReady) return;
+    final Future<void>? inFlight = _activeStartFuture;
+    if (inFlight == null) return;
+    await Future.any<void>(<Future<void>>[
+      _readyCompleter.future.catchError((Object _, StackTrace _) {}),
+      inFlight.catchError((Object _, StackTrace _) {}),
+    ]);
+  }
 
   /// Synchronous Option 6 fast-path when Direct Native Interop is active.
   bool? get canRequestAdsSync =>
@@ -117,7 +148,7 @@ class GoogleAds {
     );
   }
 
-  /// Orchestrates UMP consent, cold-start SDK initialization, debug preflight
+  /// Orchestrates UMP consent, Phase 1 SDK initialization, debug preflight
   /// checks, telemetry observers, DevTools VM service extensions, and
   /// full-screen preloader warm-up in one idempotent call.
   Future<GoogleAdsStartResult> start({
@@ -128,6 +159,36 @@ class GoogleAds {
     bool disableMediationAdapterInitialization = false,
     bool useTestIdsInDebug = false,
     bool runPreflightInDebug = true,
+  }) {
+    final Future<GoogleAdsStartResult> run = _startInternal(
+      consent: consent,
+      requestConfiguration: requestConfiguration,
+      preload: preload,
+      observer: observer,
+      disableMediationAdapterInitialization:
+          disableMediationAdapterInitialization,
+      useTestIdsInDebug: useTestIdsInDebug,
+      runPreflightInDebug: runPreflightInDebug,
+    );
+    final Future<void> tracked = run.then((_) {});
+    tracked.ignore();
+    _activeStartFuture = tracked;
+    tracked.whenComplete(() {
+      if (identical(_activeStartFuture, tracked)) {
+        _activeStartFuture = null;
+      }
+    });
+    return run;
+  }
+
+  Future<GoogleAdsStartResult> _startInternal({
+    required ConsentConfig consent,
+    required RequestConfiguration? requestConfiguration,
+    required List<AdPlacement> preload,
+    required AdTelemetryObserver? observer,
+    required bool disableMediationAdapterInitialization,
+    required bool useTestIdsInDebug,
+    required bool runPreflightInDebug,
   }) async {
     _useTestIdsInDebug = useTestIdsInDebug;
     if (observer != null) {
@@ -137,6 +198,16 @@ class GoogleAds {
     diagnostics.registerVmServiceExtensions(
       onResetConsent: this.consent.reset,
       onOpenAdInspector: openAdInspector,
+    );
+
+    _adapterInitSub ??=
+        GoogleAdsPlatform.instance.adapterInitializationStream.listen(
+      (InitializationStatus status) {
+        _lastAdaptersStatus = status;
+        if (!_adaptersCompleter.isCompleted) {
+          _adaptersCompleter.complete(status);
+        }
+      },
     );
 
     PreflightCheckResult? preflight;
@@ -151,20 +222,30 @@ class GoogleAds {
       );
     }
 
-    Future<InitializationStatus> startSdkOnce() {
-      if (_initFuture != null) return _initFuture!;
+    Future<void> startSdkOnce() {
+      if (_phase1Future != null) return _phase1Future!;
       _sdkInitializeStarted = true;
-      _initFuture = GoogleAdsPlatform.instance
+      _phase1Future = GoogleAdsPlatform.instance
           .initialize(
         requestConfiguration: requestConfiguration,
         disableMediationAdapterInitialization:
             disableMediationAdapterInitialization,
       )
-          .then((InitializationStatus status) {
-        _lastInitStatus = status;
-        return status;
+          .then((_) {
+        _isReady = true;
+        if (!_readyCompleter.isCompleted) {
+          _readyCompleter.complete();
+        }
+      }).catchError((Object error, StackTrace stackTrace) {
+        _phase1Future = null;
+        _sdkInitializeStarted = false;
+        if (!_readyCompleter.isCompleted) {
+          _readyCompleter.completeError(error, stackTrace);
+          _readyCompleter = Completer<void>()..future.ignore();
+        }
+        Error.throwWithStackTrace(error, stackTrace);
       });
-      return _initFuture!;
+      return _phase1Future!;
     }
 
     AdConsentException? consentError;
@@ -194,18 +275,18 @@ class GoogleAds {
     }
 
     final ConsentSnapshot consentSnapshot = await this.consent.getSnapshot();
-    InitializationStatus? status = _lastInitStatus;
     if (!consent.enabled || consentSnapshot.canRequestAds) {
-      status = await startSdkOnce();
+      await startSdkOnce();
       if (preload.isNotEmpty) {
         await Future.wait(preload.map((AdPlacement p) => p.start()));
       }
     }
 
     return GoogleAdsStartResult(
-      initialized: _sdkInitializeStarted && status != null,
+      initialized: _sdkInitializeStarted && _isReady,
       consent: consentSnapshot,
-      initializationStatus: status,
+      adaptersReady: _isReady ? _adaptersCompleter.future : null,
+      initializationStatus: _lastAdaptersStatus,
       preflight: preflight,
       consentError: consentError,
     );
@@ -214,35 +295,60 @@ class GoogleAds {
   Future<String> getVersionString() =>
       GoogleAdsPlatform.instance.getVersionString();
 
-  Future<void> updateRequestConfiguration(RequestConfiguration configuration) =>
-      GoogleAdsPlatform.instance.updateRequestConfiguration(configuration);
+  Future<void> updateRequestConfiguration(
+    RequestConfiguration configuration,
+  ) async {
+    await ensureReadyIfStarting();
+    await GoogleAdsPlatform.instance.updateRequestConfiguration(configuration);
+  }
 
-  Future<RequestConfiguration> getRequestConfiguration() =>
-      GoogleAdsPlatform.instance.getRequestConfiguration();
+  Future<RequestConfiguration> getRequestConfiguration() async {
+    await ensureReadyIfStarting();
+    return GoogleAdsPlatform.instance.getRequestConfiguration();
+  }
 
-  Future<void> setAppMuted(bool muted) =>
-      GoogleAdsPlatform.instance.setAppMuted(muted);
+  Future<void> setAppMuted(bool muted) async {
+    await ensureReadyIfStarting();
+    await GoogleAdsPlatform.instance.setAppMuted(muted);
+  }
 
-  Future<void> setAppVolume(double volume) =>
-      GoogleAdsPlatform.instance.setAppVolume(volume);
+  Future<void> setAppVolume(double volume) async {
+    await ensureReadyIfStarting();
+    await GoogleAdsPlatform.instance.setAppVolume(volume);
+  }
 
-  Future<void> openAdInspector() =>
-      GoogleAdsPlatform.instance.openAdInspector();
+  Future<void> openAdInspector() async {
+    await ensureReadyIfStarting();
+    await GoogleAdsPlatform.instance.openAdInspector();
+  }
 
-  Future<void> openDebugMenu(AdUnitId adUnitId, {AdFormat format = AdFormat.banner}) =>
-      GoogleAdsPlatform.instance.openDebugMenu(
-        resolveAdUnitId(adUnitId, format: format),
-      );
+  Future<void> openDebugMenu(
+    AdUnitId adUnitId, {
+    AdFormat format = AdFormat.banner,
+  }) async {
+    await ensureReadyIfStarting();
+    await GoogleAdsPlatform.instance.openDebugMenu(
+      resolveAdUnitId(adUnitId, format: format),
+    );
+  }
 
-  Future<void> registerWebView(int webViewId) =>
-      GoogleAdsPlatform.instance.registerWebView(webViewId);
+  Future<void> registerWebView(int webViewId) async {
+    await ensureReadyIfStarting();
+    await GoogleAdsPlatform.instance.registerWebView(webViewId);
+  }
 
   @visibleForTesting
   void resetForTesting() {
     _sdkInitializeStarted = false;
+    _isReady = false;
     _useTestIdsInDebug = false;
-    _initFuture = null;
-    _lastInitStatus = null;
+    _activeStartFuture = null;
+    _phase1Future = null;
+    _readyCompleter = Completer<void>()..future.ignore();
+    _adaptersCompleter = Completer<InitializationStatus>()..future.ignore();
+    unawaited(_adapterInitSub?.cancel());
+    _adapterInitSub = null;
+    _lastAdaptersStatus = null;
     FullScreenPresentationGuard.instance.reset();
     diagnostics.reset();
   }

@@ -43,10 +43,15 @@ class MobileAds {
     final v10.GoogleAdsStartResult result = await v10.GoogleAds.instance.start(
       consent: const v10.ConsentConfig.disabled(),
     );
-    return result.initializationStatus ??
-        const v10.InitializationStatus(
-          adapterStatuses: <String, v10.AdapterInitStatus>{},
-        );
+    if (result.initializationStatus != null) {
+      return result.initializationStatus!;
+    }
+    if (result.adaptersReady != null) {
+      return result.adaptersReady!;
+    }
+    return const v10.InitializationStatus(
+      adapterStatuses: <String, v10.AdapterInitStatus>{},
+    );
   }
 
   Future<void> updateRequestConfiguration(

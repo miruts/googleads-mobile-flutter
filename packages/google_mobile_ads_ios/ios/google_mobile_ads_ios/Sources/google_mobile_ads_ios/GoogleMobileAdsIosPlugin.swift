@@ -25,7 +25,7 @@ public final class GoogleMobileAdsIosPlugin: NSObject, FlutterPlugin {
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = GoogleMobileAdsIosPlugin(messenger: registrar.messenger())
-    let coreApi = NonagonCoreHostApiImpl()
+    let coreApi = NonagonCoreHostApiImpl(coreFlutterApi: instance.coreFlutterApi)
     GoogleAdsCoreHostApiSetup.setUp(binaryMessenger: registrar.messenger(), api: coreApi)
     instance.proxyRegistrar.setUp()
 
@@ -77,11 +77,17 @@ public final class GoogleMobileAdsIosPlugin: NSObject, FlutterPlugin {
   }
 
   @objc private func handleWillEnterForeground() {
-    coreFlutterApi.onAppStateChanged(state: .foreground) { _ in }
+    let flutterApi = coreFlutterApi
+    Task { @MainActor in
+      try? await flutterApi.onAppStateChanged(state: .foreground)
+    }
   }
 
   @objc private func handleDidEnterBackground() {
-    coreFlutterApi.onAppStateChanged(state: .background) { _ in }
+    let flutterApi = coreFlutterApi
+    Task { @MainActor in
+      try? await flutterApi.onAppStateChanged(state: .background)
+    }
   }
 }
 

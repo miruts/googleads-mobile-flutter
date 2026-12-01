@@ -129,6 +129,9 @@ class AdFeedPool extends ChangeNotifier {
   }) async {
     _inFlightLoads++;
     try {
+      await GoogleAds.instance.ensureReadyIfStarting();
+      if (_disposed) return;
+
       final String unitId = GoogleAds.instance.resolveAdUnitId(
         adUnitId,
         format: format,

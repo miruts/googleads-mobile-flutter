@@ -47,6 +47,8 @@ class GoogleMobileAdsIos extends GoogleAdsPlatform
 
   final StreamController<AppState> _appStateController =
       StreamController<AppState>.broadcast();
+  final StreamController<InitializationStatus> _adapterInitController =
+      StreamController<InitializationStatus>.broadcast();
   final StreamController<PreloadEvent> _preloadEventsController =
       StreamController<PreloadEvent>.broadcast();
 
@@ -122,6 +124,10 @@ class GoogleMobileAdsIos extends GoogleAdsPlatform
   Stream<AppState> get appStateStream => _appStateController.stream;
 
   @override
+  Stream<InitializationStatus> get adapterInitializationStream =>
+      _adapterInitController.stream;
+
+  @override
   Stream<PreloadEvent> get preloadEvents => _preloadEventsController.stream;
 
   @override
@@ -136,18 +142,24 @@ class GoogleMobileAdsIos extends GoogleAdsPlatform
   }
 
   @override
-  Future<InitializationStatus> initialize({
+  void onAdaptersInitialized(WireInitializationStatus status) {
+    if (!_adapterInitController.isClosed) {
+      _adapterInitController.add(fromWireInitStatus(status));
+    }
+  }
+
+  @override
+  Future<void> initialize({
     RequestConfiguration? requestConfiguration,
     bool disableMediationAdapterInitialization = false,
   }) async {
     try {
-      final WireInitializationStatus status = await _coreApi.initialize(
+      await _coreApi.initialize(
         requestConfiguration == null
             ? null
             : toWireRequestConfig(requestConfiguration),
         disableMediationAdapterInitialization,
       );
-      return fromWireInitStatus(status);
     } on PlatformException catch (e) {
       if (e.code == 'app_id_missing') {
         throw AdConfigurationException(

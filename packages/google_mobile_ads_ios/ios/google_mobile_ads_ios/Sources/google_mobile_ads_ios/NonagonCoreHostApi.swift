@@ -20,11 +20,17 @@ import WebKit
 
 /// Pure Swift async/await Nonagon iOS & UMP core host implementation.
 final class NonagonCoreHostApiImpl: GoogleAdsCoreHostApi {
+  private let coreFlutterApi: GoogleAdsCoreFlutterApi
 
+  init(coreFlutterApi: GoogleAdsCoreFlutterApi) {
+    self.coreFlutterApi = coreFlutterApi
+  }
+
+  @MainActor
   func initialize(
     requestConfiguration: WireRequestConfiguration?,
     disableMediationAdapterInitialization: Bool
-  ) async throws -> WireInitializationStatus {
+  ) async throws {
     let preflight = NonagonWireMappers.buildPreflightReport()
     if !preflight.hasApplicationId {
       throw GoogleAdsPigeonError(
@@ -41,8 +47,13 @@ final class NonagonCoreHostApiImpl: GoogleAdsCoreHostApi {
       MobileAds.shared.disableMediationInitialization()
     }
 
-    let status = await MobileAds.shared.start()
-    return NonagonWireMappers.toWireInitializationStatus(status)
+    let flutterApi = coreFlutterApi
+    MobileAds.shared.start { status in
+      let wireStatus = NonagonWireMappers.toWireInitializationStatus(status)
+      Task { @MainActor in
+        try? await flutterApi.onAdaptersInitialized(status: wireStatus)
+      }
+    }
   }
 
   func runPreflightCheck() throws -> WirePreflightReport {

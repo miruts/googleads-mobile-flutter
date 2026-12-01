@@ -1265,7 +1265,7 @@ class GoogleAdsCoreHostApi {
   final String pigeonVar_messageChannelSuffix;
 
 
-  Future<WireInitializationStatus> initialize(WireRequestConfiguration? requestConfiguration, bool disableMediationAdapterInitialization) async {
+  Future<void> initialize(WireRequestConfiguration? requestConfiguration, bool disableMediationAdapterInitialization) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.google_mobile_ads_android.GoogleAdsCoreHostApi.initialize$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1274,13 +1274,12 @@ class GoogleAdsCoreHostApi {
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestConfiguration, disableMediationAdapterInitialization]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+    _extractReplyValueOrThrow(
         pigeonVar_replyList,
         pigeonVar_channelName,
-        isNullValid: false,
+        isNullValid: true,
     )
     ;
-    return pigeonVar_replyValue! as WireInitializationStatus;
   }
 
   Future<WirePreflightReport> runPreflightCheck() async {
@@ -1621,6 +1620,8 @@ abstract class GoogleAdsCoreFlutterApi {
 
   void onAppStateChanged(WireAppState state);
 
+  void onAdaptersInitialized(WireInitializationStatus status);
+
   static void setUp(GoogleAdsCoreFlutterApi? api, {
     BinaryMessenger? binaryMessenger,
     String messageChannelSuffix = '',
@@ -1639,6 +1640,27 @@ abstract class GoogleAdsCoreFlutterApi {
           final WireAppState arg_state = args[0]! as WireAppState;
           try {
             api.onAppStateChanged(arg_state);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.google_mobile_ads_android.GoogleAdsCoreFlutterApi.onAdaptersInitialized$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final WireInitializationStatus arg_status = args[0]! as WireInitializationStatus;
+          try {
+            api.onAdaptersInitialized(arg_status);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

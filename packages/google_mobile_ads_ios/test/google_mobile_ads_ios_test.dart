@@ -59,5 +59,27 @@ void main() {
       ios.onAppStateChanged(WireAppState.foreground);
       expect(await next, AppState.foreground);
     });
+
+    test('forwards onAdaptersInitialized onto adapterInitializationStream', () async {
+      final GoogleMobileAdsIos ios = GoogleMobileAdsIos();
+      final Future<InitializationStatus> next =
+          ios.adapterInitializationStream.first;
+      ios.onAdaptersInitialized(
+        WireInitializationStatus(
+          adapterStatuses: <String, WireAdapterInitStatus>{
+            'GADMobileAds': WireAdapterInitStatus(
+              state: WireAdapterInitState.ready,
+              statusDescription: 'Ready',
+              latencyMillis: 9,
+            ),
+          },
+        ),
+      );
+      final InitializationStatus decoded = await next;
+      expect(
+        decoded.adapterStatuses['GADMobileAds']?.state,
+        AdapterInitializationState.ready,
+      );
+    });
   });
 }

@@ -1307,7 +1307,7 @@ class GoogleAdsApiPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable 
 ///
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol GoogleAdsCoreHostApi {
-  func initialize(requestConfiguration: WireRequestConfiguration?, disableMediationAdapterInitialization: Bool) async throws -> WireInitializationStatus
+  func initialize(requestConfiguration: WireRequestConfiguration?, disableMediationAdapterInitialization: Bool) async throws
   func runPreflightCheck() throws -> WirePreflightReport
   func getVersionString() throws -> String
   func updateRequestConfiguration(configuration: WireRequestConfiguration) throws
@@ -1343,8 +1343,8 @@ class GoogleAdsCoreHostApiSetup {
         let disableMediationAdapterInitializationArg = args[1] as! Bool
         Task { @MainActor in
           do {
-            let result = try await api.initialize(requestConfiguration: requestConfigurationArg, disableMediationAdapterInitialization: disableMediationAdapterInitializationArg)
-            reply(wrapResult(result))
+            try await api.initialize(requestConfiguration: requestConfigurationArg, disableMediationAdapterInitialization: disableMediationAdapterInitializationArg)
+            reply(wrapResult(nil))
           } catch {
             reply(wrapError(error))
           }
@@ -1633,6 +1633,7 @@ class GoogleAdsCoreHostApiSetup {
 /// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
 protocol GoogleAdsCoreFlutterApiProtocol {
   @MainActor func onAppStateChanged(state stateArg: WireAppState) async throws
+  @MainActor func onAdaptersInitialized(status statusArg: WireInitializationStatus) async throws
 }
 class GoogleAdsCoreFlutterApi: GoogleAdsCoreFlutterApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -1649,6 +1650,26 @@ class GoogleAdsCoreFlutterApi: GoogleAdsCoreFlutterApiProtocol {
       let channelName: String = "dev.flutter.pigeon.google_mobile_ads_ios.GoogleAdsCoreFlutterApi.onAppStateChanged\(messageChannelSuffix)"
       let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
       channel.sendMessage([stateArg] as [Any?]) { response in
+        guard let listResponse = response as? [Any?] else {
+          continuation.resume(throwing: createConnectionError(withChannelName: channelName))
+          return
+        }
+        if listResponse.count > 1 {
+          let code: String = listResponse[0] as! String
+          let message: String? = nilOrValue(listResponse[1])
+          let details: String? = nilOrValue(listResponse[2])
+          continuation.resume(throwing: GoogleAdsPigeonError(code: code, message: message, details: details))
+        } else {
+          continuation.resume()
+        }
+      }
+    }
+  }
+  @MainActor func onAdaptersInitialized(status statusArg: WireInitializationStatus) async throws {
+    return try await withCheckedThrowingContinuation { continuation in
+      let channelName: String = "dev.flutter.pigeon.google_mobile_ads_ios.GoogleAdsCoreFlutterApi.onAdaptersInitialized\(messageChannelSuffix)"
+      let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+      channel.sendMessage([statusArg] as [Any?]) { response in
         guard let listResponse = response as? [Any?] else {
           continuation.resume(throwing: createConnectionError(withChannelName: channelName))
           return

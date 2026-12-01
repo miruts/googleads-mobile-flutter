@@ -22,6 +22,7 @@ import com.google.android.libraries.ads.mobile.sdk.MobileAds
 import com.google.android.libraries.ads.mobile.sdk.banner.AdSize
 import com.google.android.libraries.ads.mobile.sdk.common.RequestConfiguration
 import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationConfig
+import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationStatus
 import com.google.android.ump.UserMessagingPlatform
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugins.webviewflutter.WebViewFlutterAndroidExternalApi
@@ -38,9 +39,19 @@ import kotlin.coroutines.resumeWithException
  */
 internal class GoogleAdsCoreHostApiImpl(
   private val applicationContext: Context,
-  private val sdkReadyGate: SdkReadyGate,
+  private val coreFlutterApi: GoogleAdsCoreFlutterApi,
   private val activityProvider: () -> Activity?,
   private val flutterEngineProvider: () -> FlutterEngine?,
+  private val sdkInitializer: (Context, InitializationConfig, (InitializationStatus) -> Unit) -> Unit =
+    { ctx, cfg, listener -> MobileAds.initialize(ctx, cfg, listener) },
+  private val applicationIdProvider: (Context) -> String? = ::readApplicationId,
+  private val onAdaptersReady: (WireInitializationStatus) -> Unit = { wireStatus ->
+    CoroutineScope(Dispatchers.Main).launch {
+      try {
+        coreFlutterApi.onAdaptersInitialized(wireStatus)
+      } catch (_: Throwable) {}
+    }
+  },
 ) : GoogleAdsCoreHostApi {
 
   private var disableMediationInitFlag = false
@@ -106,15 +117,14 @@ internal class GoogleAdsCoreHostApiImpl(
   override suspend fun initialize(
     requestConfiguration: WireRequestConfiguration?,
     disableMediationAdapterInitialization: Boolean,
-  ): WireInitializationStatus {
-    val appId = readApplicationId(applicationContext)
-    if (appId == null) {
-      val message =
+  ) {
+    val appId = applicationIdProvider(applicationContext)
+      ?: throw GoogleAdsPigeonError(
+        "app_id_missing",
         "Missing com.google.android.gms.ads.APPLICATION_ID in AndroidManifest.xml. " +
-          "Cannot initialize Google Mobile Ads SDK."
-      sdkReadyGate.markFailed(message)
-      throw GoogleAdsPigeonError("app_id_missing", message, null)
-    }
+          "Cannot initialize Google Mobile Ads SDK.",
+        null,
+      )
 
     val effectiveConfig = requestConfiguration?.let(DecagonWireMappers::toRequestConfiguration)
       ?: pendingRequestConfiguration
@@ -129,26 +139,17 @@ internal class GoogleAdsCoreHostApiImpl(
     applyPluginIdentifier(builder)
     val config = builder.build()
 
-    sdkReadyGate.markInitializing()
-    return suspendCancellableCoroutine { cont ->
-      // Decagon requires MobileAds.initialize() off the main thread.
-      kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-        try {
-          MobileAds.initialize(applicationContext, config) { status ->
-            if (cont.isActive) {
-              cont.resume(DecagonWireMappers.toWireInitializationStatus(status))
-            }
-          }
-          // Unblock queued main-thread SDK calls as soon as initialize() returns.
-          sdkReadyGate.markReady()
-        } catch (t: Throwable) {
-          sdkReadyGate.markFailed(t.message ?: "MobileAds.initialize failed")
-          if (cont.isActive) {
-            cont.resumeWithException(
-              GoogleAdsPigeonError("init_failed", t.message ?: "MobileAds.initialize failed", null),
-            )
-          }
+    withContext(Dispatchers.IO) {
+      try {
+        sdkInitializer(applicationContext, config) { status ->
+          onAdaptersReady(DecagonWireMappers.toWireInitializationStatus(status))
         }
+      } catch (t: Throwable) {
+        throw GoogleAdsPigeonError(
+          "init_failed",
+          t.message ?: "MobileAds.initialize failed",
+          null,
+        )
       }
     }
   }
@@ -169,29 +170,23 @@ internal class GoogleAdsCoreHostApiImpl(
 
   override fun updateRequestConfiguration(configuration: WireRequestConfiguration) {
     val nativeConfig = DecagonWireMappers.toRequestConfiguration(configuration)
-    sdkReadyGate.runWhenReady(
-      onReady = {
-        try {
-          MobileAds.setRequestConfiguration(nativeConfig)
-          pendingRequestConfiguration = null
-        } catch (_: IllegalStateException) {
-          pendingRequestConfiguration = nativeConfig
-        }
-      },
-    )
+    try {
+      MobileAds.setRequestConfiguration(nativeConfig)
+      pendingRequestConfiguration = null
+    } catch (_: IllegalStateException) {
+      pendingRequestConfiguration = nativeConfig
+    }
   }
 
   override fun getRequestConfiguration(): WireRequestConfiguration =
     DecagonWireMappers.toWireRequestConfiguration(currentRequestConfiguration())
 
   override fun setAppMuted(muted: Boolean) {
-    sdkReadyGate.runWhenReady(onReady = { MobileAds.setUserMutedApp(muted) })
+    MobileAds.setUserMutedApp(muted)
   }
 
   override fun setAppVolume(volume: Double) {
-    sdkReadyGate.runWhenReady(
-      onReady = { MobileAds.setUserControlledAppVolume(volume.toFloat()) },
-    )
+    MobileAds.setUserControlledAppVolume(volume.toFloat())
   }
 
   override fun disableMediationInitialization() {
@@ -200,41 +195,32 @@ internal class GoogleAdsCoreHostApiImpl(
 
   override suspend fun openAdInspector() {
     suspendCancellableCoroutine { cont ->
-      sdkReadyGate.runWhenReady(
-        onReady = {
-          MobileAds.openAdInspector { error ->
-            if (!cont.isActive) return@openAdInspector
-            if (error != null) {
-              cont.resumeWithException(
-                GoogleAdsPigeonError(
-                  error.code.value.toString(),
-                  error.message,
-                  Constants.DECAGON_DOMAIN,
-                ),
-              )
-            } else {
-              cont.resume(Unit)
-            }
-          }
-        },
-        onFailure = { reason ->
-          if (cont.isActive) {
-            cont.resumeWithException(GoogleAdsPigeonError("sdk_not_ready", reason, null))
-          }
-        },
-      )
+      MobileAds.openAdInspector { error ->
+        if (!cont.isActive) return@openAdInspector
+        if (error != null) {
+          cont.resumeWithException(
+            GoogleAdsPigeonError(
+              error.code.value.toString(),
+              error.message,
+              Constants.DECAGON_DOMAIN,
+            ),
+          )
+        } else {
+          cont.resume(Unit)
+        }
+      }
     }
   }
 
   override fun openDebugMenu(adUnitId: String) {
     val activity = activityProvider() ?: return
-    sdkReadyGate.runWhenReady(onReady = { MobileAds.openDebugMenu(activity, adUnitId) })
+    MobileAds.openDebugMenu(activity, adUnitId)
   }
 
   override fun registerWebView(webViewId: Long) {
     val engine = flutterEngineProvider() ?: return
     val webView = WebViewFlutterAndroidExternalApi.getWebView(engine, webViewId) ?: return
-    sdkReadyGate.runWhenReady(onReady = { MobileAds.registerWebView(webView) })
+    MobileAds.registerWebView(webView)
   }
 
   override fun resolveLargeAnchoredAdaptiveBannerSize(

@@ -147,6 +147,9 @@ class _NativeTemplateAdState extends State<NativeTemplateAd> {
 
     final NativeAdStyle effectiveStyle =
         widget.style ?? NativeAdStyle.fromTheme(context);
+    await GoogleAds.instance.ensureReadyIfStarting();
+    if (!mounted || gen != _generation) return;
+
     final String unitId = GoogleAds.instance.resolveAdUnitId(
       widget.adUnitId,
       format: AdFormat.native,

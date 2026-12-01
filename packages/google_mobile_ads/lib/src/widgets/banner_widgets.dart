@@ -136,6 +136,9 @@ class _AnchoredBannerAdState extends State<AnchoredBannerAd> {
       });
     }
 
+    await GoogleAds.instance.ensureReadyIfStarting();
+    if (!mounted || generation != _loadGeneration) return;
+
     final String unitId = GoogleAds.instance.resolveAdUnitId(
       widget.adUnitId,
       format: AdFormat.banner,
@@ -336,6 +339,7 @@ class _InlineBannerAdState extends State<InlineBannerAd> {
       orientation: widget.orientation,
       maxHeight: widget.maxHeight,
     );
+    await GoogleAds.instance.ensureReadyIfStarting();
     if (!mounted || gen != _generation) return;
 
     final String unitId = GoogleAds.instance.resolveAdUnitId(

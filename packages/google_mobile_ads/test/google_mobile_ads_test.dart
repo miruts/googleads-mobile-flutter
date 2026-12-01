@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
@@ -101,6 +102,63 @@ void main() {
         AdUnitId.testBanner.android,
       );
     });
+
+    test('start completes Phase 1 before Phase 2 adapters finish', () async {
+      fake.deferAdapterInitialization = true;
+
+      final GoogleAdsStartResult result = await GoogleAds.instance.start(
+        consent: const ConsentConfig.disabled(),
+      );
+
+      expect(result.initialized, isTrue);
+      expect(GoogleAds.instance.isReady, isTrue);
+      expect(GoogleAds.instance.areAdaptersReady, isFalse);
+      expect(result.initializationStatus, isNull);
+      expect(result.adaptersReady, isNotNull);
+
+      fake.completeAdapterInitialization();
+      final InitializationStatus status = await result.adaptersReady!;
+      expect(status.adapterStatuses, isNotEmpty);
+      expect(GoogleAds.instance.areAdaptersReady, isTrue);
+    });
+
+    testWidgets(
+      'fire-and-forget start gates frame-1 banner and placement loads via whenReady',
+      (WidgetTester tester) async {
+        final Completer<void> initGate = Completer<void>();
+        fake.pendingInitializeGate = initGate;
+
+        unawaited(
+          GoogleAds.instance.start(consent: const ConsentConfig.disabled()),
+        );
+        final InterstitialPlacement placement = InterstitialPlacement(
+          adUnitId: AdUnitId.testInterstitial,
+        );
+        addTearDown(placement.dispose);
+        unawaited(placement.start());
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: AnchoredBannerAd(adUnitId: AdUnitId.testBanner),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(GoogleAds.instance.isReady, isFalse);
+        expect(fake.createdBanners, isEmpty);
+        expect(placement.value.isReady, isFalse);
+
+        initGate.complete();
+        await tester.pumpAndSettle();
+
+        expect(GoogleAds.instance.isReady, isTrue);
+        expect(fake.createdBanners, hasLength(1));
+        expect(placement.value.isReady, isTrue);
+      },
+    );
   });
 
   group('Preloader-first full-screen placements', () {

@@ -146,6 +146,9 @@ abstract class AdPlacement extends ValueNotifier<PlacementState> {
     _started = true;
     value = value.copyWith(status: PlacementStatus.warmingUp);
 
+    await GoogleAds.instance.ensureReadyIfStarting();
+    if (_disposed) return;
+
     _preloadSub = GoogleAdsPlatform.instance.preloadEvents
         .where(
           (PreloadEvent e) => e.format == format && e.preloadId == preloadId,

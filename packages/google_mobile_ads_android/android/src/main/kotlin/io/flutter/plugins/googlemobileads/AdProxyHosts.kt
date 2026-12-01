@@ -133,7 +133,6 @@ class PreloaderHost {
 internal class GoogleAdsProxyApiRegistrar(
   binaryMessenger: BinaryMessenger,
   private val applicationContext: Context,
-  private val sdkReadyGate: SdkReadyGate,
   private val activityProvider: () -> Activity?,
   private val nativeAdFactoryProvider: (String) -> NativeAdFactory?,
 ) : GoogleAdsApiPigeonProxyApiRegistrar(binaryMessenger) {
@@ -154,7 +153,6 @@ internal class GoogleAdsProxyApiRegistrar(
 
   internal fun currentContext(): Context = activityProvider() ?: applicationContext
   internal fun currentActivity(): Activity? = activityProvider()
-  internal fun sdkGate(): SdkReadyGate = sdkReadyGate
   internal fun nativeFactory(factoryId: String): NativeAdFactory? = nativeAdFactoryProvider(factoryId)
 
   override fun getPigeonApiBannerAdProxy(): PigeonApiBannerAdProxy = bannerApi
@@ -176,89 +174,72 @@ private class BannerAdProxyApiImpl(
     request: Map<String, Any?>,
     callback: (Result<Map<String, Any?>>) -> Unit,
   ) {
-    registrar.sdkGate().runWhenReady(
-      onReady = {
-        val ctx = registrar.currentContext()
-        val adView = AdView(ctx)
-        pigeon_instance.adView = adView
-        val bannerRequest = DecagonWireMappers.toBannerAdRequest(ctx, adUnitId, sizes, request)
+    val ctx = registrar.currentContext()
+    val adView = AdView(ctx)
+    pigeon_instance.adView = adView
+    val bannerRequest = DecagonWireMappers.toBannerAdRequest(ctx, adUnitId, sizes, request)
 
-        adView.loadAd(
-          bannerRequest,
-          object : AdLoadCallback<BannerAd> {
-            override fun onAdLoaded(ad: BannerAd) {
-              registrar.runOnMain {
-                val activity = registrar.currentActivity()
-                if (activity == null) {
-                  callback(
-                    Result.success(
-                      mapOf(
-                        "error" to mapOf(
-                          "code" to 0,
-                          "domain" to Constants.DECAGON_DOMAIN,
-                          "message" to "No Activity attached to register BannerAd.",
-                        ),
-                      ),
-                    ),
-                  )
-                  return@runOnMain
-                }
-                pigeon_instance.bannerAd = ad
-                ad.adEventCallback = object : BannerAdEventCallback {
-                  override fun onAdImpression() {
-                    registrar.runOnMain { onImpression(pigeon_instance) {} }
-                  }
-
-                  override fun onAdClicked() {
-                    registrar.runOnMain { onClicked(pigeon_instance) {} }
-                  }
-
-                  override fun onAdPaid(value: AdValue) {
-                    val (micros, precision, currency) = DecagonWireMappers.toAdValueTuple(value)
-                    registrar.runOnMain {
-                      onPaid(pigeon_instance, micros, precision, currency) {}
-                    }
-                  }
-
-                  override fun onAppEvent(name: String, data: String?) {
-                    registrar.runOnMain {
-                      onAppEvent(pigeon_instance, name, data.orEmpty()) {}
-                    }
-                  }
-                }
-                adView.registerBannerAd(ad, activity)
-                callback(
-                  Result.success(
-                    mapOf(
-                      "responseInfo" to DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
-                      "resolvedSize" to DecagonWireMappers.toAdSizeMap(ad.getAdSize()),
-                      "isCollapsible" to ad.isCollapsible(),
+    adView.loadAd(
+      bannerRequest,
+      object : AdLoadCallback<BannerAd> {
+        override fun onAdLoaded(ad: BannerAd) {
+          registrar.runOnMain {
+            val activity = registrar.currentActivity()
+            if (activity == null) {
+              callback(
+                Result.success(
+                  mapOf(
+                    "error" to mapOf(
+                      "code" to 0,
+                      "domain" to Constants.DECAGON_DOMAIN,
+                      "message" to "No Activity attached to register BannerAd.",
                     ),
                   ),
-                )
-              }
+                ),
+              )
+              return@runOnMain
             }
+            pigeon_instance.bannerAd = ad
+            ad.adEventCallback = object : BannerAdEventCallback {
+              override fun onAdImpression() {
+                registrar.runOnMain { onImpression(pigeon_instance) {} }
+              }
 
-            override fun onAdFailedToLoad(adError: LoadAdError) {
-              registrar.runOnMain {
-                callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
+              override fun onAdClicked() {
+                registrar.runOnMain { onClicked(pigeon_instance) {} }
+              }
+
+              override fun onAdPaid(value: AdValue) {
+                val (micros, precision, currency) = DecagonWireMappers.toAdValueTuple(value)
+                registrar.runOnMain {
+                  onPaid(pigeon_instance, micros, precision, currency) {}
+                }
+              }
+
+              override fun onAppEvent(name: String, data: String?) {
+                registrar.runOnMain {
+                  onAppEvent(pigeon_instance, name, data.orEmpty()) {}
+                }
               }
             }
-          },
-        )
-      },
-      onFailure = { reason ->
-        callback(
-          Result.success(
-            mapOf(
-              "error" to mapOf(
-                "code" to 8,
-                "domain" to Constants.DECAGON_DOMAIN,
-                "message" to reason,
+            adView.registerBannerAd(ad, activity)
+            callback(
+              Result.success(
+                mapOf(
+                  "responseInfo" to DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
+                  "resolvedSize" to DecagonWireMappers.toAdSizeMap(ad.getAdSize()),
+                  "isCollapsible" to ad.isCollapsible(),
+                ),
               ),
-            ),
-          ),
-        )
+            )
+          }
+        }
+
+        override fun onAdFailedToLoad(adError: LoadAdError) {
+          registrar.runOnMain {
+            callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
+          }
+        }
       },
     )
   }
@@ -286,107 +267,90 @@ private class NativeAdProxyApiImpl(
     initialWidth: Double?,
     callback: (Result<Map<String, Any?>>) -> Unit,
   ) {
-    registrar.sdkGate().runWhenReady(
-      onReady = {
-        val nativeRequest = DecagonWireMappers.toNativeAdRequest(adUnitId, request, options)
-        NativeAdLoader.load(
-          nativeRequest,
-          object : NativeAdLoaderCallback {
-            override fun onNativeAdLoaded(nativeAd: NativeAd) {
-              registrar.runOnMain {
-                val ctx = registrar.currentContext()
-                val view: NativeAdView? = when {
-                  factoryId != null -> {
-                    val factory = registrar.nativeFactory(factoryId)
-                    factory?.createNativeAd(nativeAd, customOptions)
-                  }
-                  else -> NativeTemplateFactory.create(
-                    ctx,
-                    nativeAd,
-                    template ?: WireNativeTemplate.CARD_MEDIA_TOP,
-                    style,
-                  )
-                }
+    val nativeRequest = DecagonWireMappers.toNativeAdRequest(adUnitId, request, options)
+    NativeAdLoader.load(
+      nativeRequest,
+      object : NativeAdLoaderCallback {
+        override fun onNativeAdLoaded(nativeAd: NativeAd) {
+          registrar.runOnMain {
+            val ctx = registrar.currentContext()
+            val view: NativeAdView? = when {
+              factoryId != null -> {
+                val factory = registrar.nativeFactory(factoryId)
+                factory?.createNativeAd(nativeAd, customOptions)
+              }
+              else -> NativeTemplateFactory.create(
+                ctx,
+                nativeAd,
+                template ?: WireNativeTemplate.CARD_MEDIA_TOP,
+                style,
+              )
+            }
 
-                if (view == null) {
-                  nativeAd.destroy()
-                  callback(
-                    Result.success(
-                      mapOf(
-                        "error" to mapOf(
-                          "code" to 1,
-                          "domain" to Constants.DECAGON_DOMAIN,
-                          "message" to "No NativeAdFactory registered for factoryId=\"$factoryId\".",
-                        ),
-                      ),
-                    ),
-                  )
-                  return@runOnMain
-                }
-
-                pigeon_instance.nativeAd = nativeAd
-                pigeon_instance.nativeAdView = view
-                nativeAd.adEventCallback = object : NativeAdEventCallback {
-                  override fun onAdImpression() {
-                    registrar.runOnMain { onImpression(pigeon_instance) {} }
-                  }
-
-                  override fun onAdClicked() {
-                    registrar.runOnMain { onClicked(pigeon_instance) {} }
-                  }
-
-                  override fun onAdPaid(value: AdValue) {
-                    val (micros, precision, currency) = DecagonWireMappers.toAdValueTuple(value)
-                    registrar.runOnMain {
-                      onPaid(pigeon_instance, micros, precision, currency) {}
-                    }
-                  }
-
-                  override fun onAdShowedFullScreenContent() {
-                    registrar.runOnMain { onOpened(pigeon_instance) {} }
-                  }
-
-                  override fun onAdDismissedFullScreenContent() {
-                    registrar.runOnMain { onClosed(pigeon_instance) {} }
-                  }
-                }
-
-                val measuredHeight = initialWidth?.let {
-                  NativeTemplateFactory.measureIntrinsicHeightDp(view, it)
-                }
-
-                callback(
-                  Result.success(
-                    mapOf(
-                      "responseInfo" to
-                        DecagonWireMappers.toResponseInfoMap(nativeAd.getResponseInfo()),
-                      "intrinsicHeight" to measuredHeight,
+            if (view == null) {
+              nativeAd.destroy()
+              callback(
+                Result.success(
+                  mapOf(
+                    "error" to mapOf(
+                      "code" to 1,
+                      "domain" to Constants.DECAGON_DOMAIN,
+                      "message" to "No NativeAdFactory registered for factoryId=\"$factoryId\".",
                     ),
                   ),
-                )
+                ),
+              )
+              return@runOnMain
+            }
+
+            pigeon_instance.nativeAd = nativeAd
+            pigeon_instance.nativeAdView = view
+            nativeAd.adEventCallback = object : NativeAdEventCallback {
+              override fun onAdImpression() {
+                registrar.runOnMain { onImpression(pigeon_instance) {} }
+              }
+
+              override fun onAdClicked() {
+                registrar.runOnMain { onClicked(pigeon_instance) {} }
+              }
+
+              override fun onAdPaid(value: AdValue) {
+                val (micros, precision, currency) = DecagonWireMappers.toAdValueTuple(value)
+                registrar.runOnMain {
+                  onPaid(pigeon_instance, micros, precision, currency) {}
+                }
+              }
+
+              override fun onAdShowedFullScreenContent() {
+                registrar.runOnMain { onOpened(pigeon_instance) {} }
+              }
+
+              override fun onAdDismissedFullScreenContent() {
+                registrar.runOnMain { onClosed(pigeon_instance) {} }
               }
             }
 
-            override fun onAdFailedToLoad(adError: LoadAdError) {
-              registrar.runOnMain {
-                callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
-              }
+            val measuredHeight = initialWidth?.let {
+              NativeTemplateFactory.measureIntrinsicHeightDp(view, it)
             }
-          },
-        )
-      },
-      onFailure = { reason ->
-        callback(
-          Result.success(
-            mapOf(
-              "error" to mapOf(
-                "code" to 8,
-                "domain" to Constants.DECAGON_DOMAIN,
-                "message" to reason,
+
+            callback(
+              Result.success(
+                mapOf(
+                  "responseInfo" to
+                    DecagonWireMappers.toResponseInfoMap(nativeAd.getResponseInfo()),
+                  "intrinsicHeight" to measuredHeight,
+                ),
               ),
-            ),
-          ),
-        )
+            )
+          }
+        }
+
+        override fun onAdFailedToLoad(adError: LoadAdError) {
+          registrar.runOnMain {
+            callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
+          }
+        }
       },
     )
   }
@@ -414,139 +378,122 @@ private class FullScreenAdProxyApiImpl(
     request: Map<String, Any?>,
     callback: (Result<Map<String, Any?>>) -> Unit,
   ) {
-    registrar.sdkGate().runWhenReady(
-      onReady = {
-        val adRequest = DecagonWireMappers.toAdRequest(adUnitId, request)
-        when (format) {
-          WireAdFormat.INTERSTITIAL -> InterstitialAd.load(
-            adRequest,
-            object : AdLoadCallback<InterstitialAd> {
-              override fun onAdLoaded(ad: InterstitialAd) {
-                registrar.runOnMain {
-                  pigeon_instance.interstitialAd = ad
-                  callback(
-                    Result.success(
-                      mapOf(
-                        "responseInfo" to
-                          DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
-                      ),
-                    ),
-                  )
-                }
-              }
-
-              override fun onAdFailedToLoad(adError: LoadAdError) {
-                registrar.runOnMain {
-                  callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
-                }
-              }
-            },
-          )
-
-          WireAdFormat.REWARDED -> RewardedAd.load(
-            adRequest,
-            object : AdLoadCallback<RewardedAd> {
-              override fun onAdLoaded(ad: RewardedAd) {
-                registrar.runOnMain {
-                  pigeon_instance.rewardedAd = ad
-                  callback(
-                    Result.success(
-                      mapOf(
-                        "responseInfo" to
-                          DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
-                        "rewardItem" to DecagonWireMappers.toRewardItemMap(ad.getRewardItem()),
-                      ),
-                    ),
-                  )
-                }
-              }
-
-              override fun onAdFailedToLoad(adError: LoadAdError) {
-                registrar.runOnMain {
-                  callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
-                }
-              }
-            },
-          )
-
-          WireAdFormat.REWARDED_INTERSTITIAL -> RewardedInterstitialAd.load(
-            adRequest,
-            object : AdLoadCallback<RewardedInterstitialAd> {
-              override fun onAdLoaded(ad: RewardedInterstitialAd) {
-                registrar.runOnMain {
-                  pigeon_instance.rewardedInterstitialAd = ad
-                  callback(
-                    Result.success(
-                      mapOf(
-                        "responseInfo" to
-                          DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
-                        "rewardItem" to DecagonWireMappers.toRewardItemMap(ad.getRewardItem()),
-                      ),
-                    ),
-                  )
-                }
-              }
-
-              override fun onAdFailedToLoad(adError: LoadAdError) {
-                registrar.runOnMain {
-                  callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
-                }
-              }
-            },
-          )
-
-          WireAdFormat.APP_OPEN -> AppOpenAd.load(
-            adRequest,
-            object : AdLoadCallback<AppOpenAd> {
-              override fun onAdLoaded(ad: AppOpenAd) {
-                registrar.runOnMain {
-                  pigeon_instance.appOpenAd = ad
-                  callback(
-                    Result.success(
-                      mapOf(
-                        "responseInfo" to
-                          DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
-                      ),
-                    ),
-                  )
-                }
-              }
-
-              override fun onAdFailedToLoad(adError: LoadAdError) {
-                registrar.runOnMain {
-                  callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
-                }
-              }
-            },
-          )
-
-          else -> callback(
-            Result.success(
-              mapOf(
-                "error" to mapOf(
-                  "code" to 1,
-                  "domain" to Constants.DECAGON_DOMAIN,
-                  "message" to "Unsupported full-screen format: $format",
+    val adRequest = DecagonWireMappers.toAdRequest(adUnitId, request)
+    when (format) {
+      WireAdFormat.INTERSTITIAL -> InterstitialAd.load(
+        adRequest,
+        object : AdLoadCallback<InterstitialAd> {
+          override fun onAdLoaded(ad: InterstitialAd) {
+            registrar.runOnMain {
+              pigeon_instance.interstitialAd = ad
+              callback(
+                Result.success(
+                  mapOf(
+                    "responseInfo" to
+                      DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
+                  ),
                 ),
-              ),
-            ),
-          )
-        }
-      },
-      onFailure = { reason ->
-        callback(
-          Result.success(
-            mapOf(
-              "error" to mapOf(
-                "code" to 8,
-                "domain" to Constants.DECAGON_DOMAIN,
-                "message" to reason,
-              ),
+              )
+            }
+          }
+
+          override fun onAdFailedToLoad(adError: LoadAdError) {
+            registrar.runOnMain {
+              callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
+            }
+          }
+        },
+      )
+
+      WireAdFormat.REWARDED -> RewardedAd.load(
+        adRequest,
+        object : AdLoadCallback<RewardedAd> {
+          override fun onAdLoaded(ad: RewardedAd) {
+            registrar.runOnMain {
+              pigeon_instance.rewardedAd = ad
+              callback(
+                Result.success(
+                  mapOf(
+                    "responseInfo" to
+                      DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
+                    "rewardItem" to DecagonWireMappers.toRewardItemMap(ad.getRewardItem()),
+                  ),
+                ),
+              )
+            }
+          }
+
+          override fun onAdFailedToLoad(adError: LoadAdError) {
+            registrar.runOnMain {
+              callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
+            }
+          }
+        },
+      )
+
+      WireAdFormat.REWARDED_INTERSTITIAL -> RewardedInterstitialAd.load(
+        adRequest,
+        object : AdLoadCallback<RewardedInterstitialAd> {
+          override fun onAdLoaded(ad: RewardedInterstitialAd) {
+            registrar.runOnMain {
+              pigeon_instance.rewardedInterstitialAd = ad
+              callback(
+                Result.success(
+                  mapOf(
+                    "responseInfo" to
+                      DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
+                    "rewardItem" to DecagonWireMappers.toRewardItemMap(ad.getRewardItem()),
+                  ),
+                ),
+              )
+            }
+          }
+
+          override fun onAdFailedToLoad(adError: LoadAdError) {
+            registrar.runOnMain {
+              callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
+            }
+          }
+        },
+      )
+
+      WireAdFormat.APP_OPEN -> AppOpenAd.load(
+        adRequest,
+        object : AdLoadCallback<AppOpenAd> {
+          override fun onAdLoaded(ad: AppOpenAd) {
+            registrar.runOnMain {
+              pigeon_instance.appOpenAd = ad
+              callback(
+                Result.success(
+                  mapOf(
+                    "responseInfo" to
+                      DecagonWireMappers.toResponseInfoMap(ad.getResponseInfo()),
+                  ),
+                ),
+              )
+            }
+          }
+
+          override fun onAdFailedToLoad(adError: LoadAdError) {
+            registrar.runOnMain {
+              callback(Result.success(mapOf("error" to DecagonErrorMapper.toErrorMap(adError))))
+            }
+          }
+        },
+      )
+
+      else -> callback(
+        Result.success(
+          mapOf(
+            "error" to mapOf(
+              "code" to 1,
+              "domain" to Constants.DECAGON_DOMAIN,
+              "message" to "Unsupported full-screen format: $format",
             ),
           ),
-        )
-      },
-    )
+        ),
+      )
+    }
   }
 
   override fun getRewardItem(pigeon_instance: FullScreenAdHost): Map<String, Any?>? =
